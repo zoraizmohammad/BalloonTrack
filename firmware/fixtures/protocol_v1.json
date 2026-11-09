@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "crc": "CRC-32/IEEE over version through payload",
+  "vectors": [
+    {"name": "hello", "type": 1, "session": 0, "sequence": 0, "payload_hex": "", "frame_hex": "b754010100000000000000000000c055fe21"},
+    {"name": "heartbeat", "type": 3, "session": 305419896, "sequence": 1, "payload_hex": "", "frame_hex": "b754010300007856341201000000955c557b"},
+    {"name": "stop", "type": 7, "session": 0, "sequence": 0, "payload_hex": "", "frame_hex": "b754010700000000000000000000839f4bc9"},
+    {"name": "track_mode", "type": 12, "session": 305419896, "sequence": 2, "payload_hex": "01", "frame_hex": "b754010c0100785634120200000001edd7a1d1"}
+  ]
+}
