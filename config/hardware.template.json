@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "note": "Documentation template only. The hardware adapter is blocked and this file is not loaded by the application.",
+  "webcam_device_id": null,
+  "sen0581_device_id": null,
+  "sen0581_packet_layout_evidence": null,
+  "sen0581_depth_units_evidence": null,
+  "esp32_board_revision": null,
+  "esp32_data_port_identity": null,
+  "yaw_servo_variant_and_id": null,
+  "pitch_servo_variant_and_id": null,
+  "bus_adapter_variant": null,
+  "reviewed_axis_limits": null,
+  "physical_stop_review": null,
+  "stock_control_review": null
+}

@@ -28,13 +28,15 @@ class SimulatedScene:
         x = self.width * (0.5 + 0.27 * math.sin(0.68 * time_s))
         y = self.height * (0.48 + 0.18 * math.sin(0.91 * time_s + 0.5))
         background = int(185 + 13 * math.sin(time_s * 0.13))
-        color = np.full((self.height, self.width, 3), background, dtype=np.uint8)
+        color: np.ndarray = np.full((self.height, self.width, 3), background, dtype=np.uint8)
         noise = rng.normal(0, 4, (self.height, self.width, 1))
         color = np.clip(color.astype(np.float32) + noise, 0, 255).astype(np.uint8)
         cv2.ellipse(color, (int(x), int(y)), (37, 44), 0, 0, 360, (24, 26, 31), -1)
         cv2.circle(color, (95, 100), 9, (42, 44, 48), -1)
         if frame_id % 90 in range(58, 65):
-            cv2.rectangle(color, (int(x) - 45, int(y) - 8), (int(x) + 45, int(y) + 8), (170, 170, 170), -1)
+            cv2.rectangle(
+                color, (int(x) - 45, int(y) - 8), (int(x) + 45, int(y) + 8), (170, 170, 170), -1
+            )
 
         depth = np.full((100, 100), 1.15, dtype=np.float32)
         depth += rng.normal(0, 0.008, depth.shape).astype(np.float32)

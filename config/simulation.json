@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "mode": "simulation",
+  "seed": 7,
+  "width_px": 640,
+  "height_px": 480,
+  "frame_rate_hz": 15,
+  "data_dir": "data"
+}
