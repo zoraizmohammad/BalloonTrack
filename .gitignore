@@ -6,6 +6,7 @@ __pycache__/
 .mypy_cache/
 dashboard/node_modules/
 dashboard/dist/
+dashboard/test-results/
 data/
 *.db
 .env
