@@ -13,6 +13,7 @@ import numpy as np
 from balloontrack.config import DetectorConfig
 from balloontrack.calibration_store import CalibrationStore
 from balloontrack.config_store import ConfigStore
+from balloontrack.controller_link import InMemoryControllerLink, SIMULATED_PROFILE_DIGEST
 from balloontrack.perception import detect_dark_balloon
 from balloontrack.recording import SessionStore
 from balloontrack.simulation import SimulatedFrame, SimulatedScene, depth_preview
@@ -92,6 +93,16 @@ class Runtime:
         self.start_ns = time.monotonic_ns()
         self.last_processed_ns: int | None = None
         self.measured_rate_hz = 0.0
+        self.link_clock_ms = 0
+        self.controller_link = InMemoryControllerLink() if mode == "simulation" else None
+        if self.controller_link is not None:
+            self.controller_link.connect(0)
+            if not (
+                self.controller_link.heartbeat(0)
+                and self.controller_link.configure(SIMULATED_PROFILE_DIGEST, 0)
+                and self.controller_link.track_only(0)
+            ):
+                raise RuntimeError("simulated controller handshake failed")
 
     def _initial_status(self) -> dict:
         return {
@@ -303,14 +314,37 @@ class Runtime:
                 bool(np.any(frame.depth_valid)),
             )
             self.controller_state = self.authorization.state
+        # The simulated controller uses the scene's virtual monotonic clock.
+        now_ms = max(self.link_clock_ms, round(frame.time_s * 1000))
+        self.link_clock_ms = now_ms
+        if self.controller_link is not None and not self.controller_link.heartbeat(now_ms):
+            assert self.authorization is not None
+            self.authorization.stop()
+            self.controller_state = "DISARMED"
         if self.controller_state in ("TRACK_ONLY", "READY") and result.target is not None:
             # Virtual image-space response only; no physical axis geometry is inferred.
             desired_yaw = (result.target.x_px / frame.color_bgr.shape[1] - 0.5) * 100
             desired_pitch = (0.5 - result.target.y_px / frame.color_bgr.shape[0]) * 50
-            self.virtual_yaw_deg += max(-2.0, min(2.0, (desired_yaw - self.virtual_yaw_deg) * 0.25))
-            self.virtual_pitch_deg += max(
+            next_yaw = self.virtual_yaw_deg + max(
+                -2.0, min(2.0, (desired_yaw - self.virtual_yaw_deg) * 0.25)
+            )
+            next_pitch = self.virtual_pitch_deg + max(
                 -1.0, min(1.0, (desired_pitch - self.virtual_pitch_deg) * 0.25)
             )
+            source_age_ms = max(0, now_ms - round(frame.time_s * 1000))
+            if (
+                self.controller_link is not None
+                and self.controller_link.lease(now_ms) is not None
+                and source_age_ms <= 100
+                and self.controller_link.motion(next_yaw, next_pitch, source_age_ms, now_ms)
+            ):
+                self.virtual_yaw_deg = next_yaw
+                self.virtual_pitch_deg = next_pitch
+        link_telemetry = self.controller_link.poll(now_ms) if self.controller_link else None
+        if link_telemetry is not None and link_telemetry.state != "TRACK_ONLY":
+            assert self.authorization is not None
+            self.authorization.stop()
+            self.controller_state = "DISARMED"
         status = {
             "mode": self.mode,
             "running": True,
@@ -330,6 +364,10 @@ class Runtime:
                 "feedback_available": False,
                 "simulated_action_count": (
                     self.authorization.simulated_actions if self.authorization else 0
+                ),
+                "protocol_session": link_telemetry.session if link_telemetry else None,
+                "protocol_rejected_frames": (
+                    link_telemetry.rejected_frames if link_telemetry else None
                 ),
             },
             "blockers": [
@@ -376,6 +414,8 @@ class Runtime:
             self.tracker.reset()
             if self.authorization is not None:
                 self.authorization.stop()
+            if self.controller_link is not None:
+                self.controller_link.stop(self._elapsed_ms())
             self.controller_state = "DISARMED"
             self.status_data["controller"]["state"] = "DISARMED"
         return config
@@ -387,6 +427,8 @@ class Runtime:
             self.tracker.reset()
             if self.authorization is not None:
                 self.authorization.stop()
+            if self.controller_link is not None:
+                self.controller_link.stop(self._elapsed_ms())
             self.controller_state = "DISARMED"
             self.status_data["controller"]["state"] = "DISARMED"
         return config
@@ -395,6 +437,8 @@ class Runtime:
         with self.process_lock, self.lock:
             if self.authorization is not None:
                 self.authorization.stop()
+            if self.controller_link is not None:
+                self.controller_link.stop(self._elapsed_ms())
             self.controller_state = "DISARMED"
             self.status_data["controller"]["state"] = "DISARMED"
         return self.status()
@@ -424,12 +468,25 @@ class Runtime:
         if self.authorization is None:
             raise ValueError("simulated tracking is unavailable outside simulation mode")
         with self.process_lock:
+            if self.controller_link is None:
+                raise ValueError("simulated controller is unavailable")
+            if self.authorization.state != "DISARMED" or self.authorization.button_pressed:
+                raise ValueError("release the simulated button and disarm before rearming tracking")
+            if not self.controller_link.track_only(self._elapsed_ms()):
+                raise ValueError("simulated controller link is unavailable")
             if not self.authorization.rearm_tracking():
                 raise ValueError("release the simulated button and disarm before rearming tracking")
             self.controller_state = self.authorization.state
             with self.lock:
                 self.status_data["controller"]["state"] = self.controller_state
         return self.status()
+
+    def _elapsed_ms(self) -> int:
+        return (
+            self.link_clock_ms
+            if self.controller_link is not None
+            else max(0, round((time.monotonic_ns() - self.start_ns) / 1e6))
+        )
 
     def replay_status(self) -> dict:
         if self.mode != "replay" or self.replay_rows is None:
