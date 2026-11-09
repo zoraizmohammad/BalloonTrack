@@ -9,6 +9,7 @@ import uuid
 from collections.abc import Iterator
 import csv
 from io import StringIO
+from statistics import median
 
 import cv2
 import numpy as np
@@ -252,6 +253,53 @@ class SessionStore:
             }
             for row in rows
         ]
+
+    def timeline(self, session_id: str) -> dict:
+        self._validate_session_id(session_id)
+        with self._connect() as connection:
+            session = connection.execute(
+                "SELECT dropped_frames FROM sessions WHERE id=?", (session_id,)
+            ).fetchone()
+            if session is None:
+                raise ValueError("session not found")
+            rows = connection.execute(
+                "SELECT frame_id, time_s FROM frames WHERE session_id=? ORDER BY frame_id",
+                (session_id,),
+            ).fetchall()
+        intervals = [
+            next_time - time_s
+            for (_, time_s), (_, next_time) in zip(rows, rows[1:])
+            if next_time > time_s
+        ]
+        nominal_interval_s = median(intervals) if intervals else None
+        gap_threshold_s = max(0.15, 2.5 * nominal_interval_s) if nominal_interval_s else 0.15
+        gaps: list[dict] = []
+        for (frame_id, time_s), (next_id, next_time) in zip(rows, rows[1:]):
+            source_gap_s = next_time - time_s
+            missing_frames = max(0, next_id - frame_id - 1)
+            if missing_frames or source_gap_s > gap_threshold_s or source_gap_s <= 0:
+                gaps.append(
+                    {
+                        "after_frame_id": frame_id,
+                        "before_frame_id": next_id,
+                        "missing_frame_ids": missing_frames,
+                        "source_gap_s": source_gap_s,
+                        "reason": (
+                            "nonmonotonic_source_time"
+                            if source_gap_s <= 0
+                            else "missing_frames" if missing_frames else "source_time_gap"
+                        ),
+                    }
+                )
+        return {
+            "session_id": session_id,
+            "frame_count": len(rows),
+            "dropped_recording_frames": session[0],
+            "nominal_source_interval_s": nominal_interval_s,
+            "gap_count": len(gaps),
+            "gaps": gaps[:200],
+            "gaps_truncated": len(gaps) > 200,
+        }
 
     def color_path(self, session_id: str, frame_id: int) -> Path:
         self._validate_session_id(session_id)

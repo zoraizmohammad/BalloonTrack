@@ -45,6 +45,21 @@ export interface ConfigRevision {
   config: DetectorConfig;
 }
 
+export interface CalibrationSummary {
+  profile_id: string;
+  imported_at: string;
+  active: boolean;
+}
+
+export interface CalibrationProfile {
+  profile_id: string;
+  schema_version: number;
+  color: { device_id: string; width_px: number; height_px: number };
+  depth: { device_id: string; width_px: number; height_px: number } | null;
+  depth_quantity: string | null;
+  evidence: { reviewer: string; reviewed_on: string; residual_rms_m: number } | null;
+}
+
 export interface BaselineComparison {
   source: string;
   frame_count: number;
@@ -68,6 +83,16 @@ export interface Session {
   ended_at: string | null;
   frame_count: number;
   mode?: Mode;
+}
+
+export interface SessionTimeline {
+  session_id: string;
+  frame_count: number;
+  dropped_recording_frames: number;
+  nominal_source_interval_s: number | null;
+  gap_count: number;
+  gaps_truncated: boolean;
+  gaps: { after_frame_id: number; before_frame_id: number; missing_frame_ids: number; source_gap_s: number; reason: string }[];
 }
 
 export interface DatasetFrame {
@@ -128,9 +153,15 @@ export const api = {
     }),
   configHistory: () => request<ConfigRevision[]>("/api/config/history"),
   rollbackConfig: () => request<DetectorConfig>("/api/config/rollback", { method: "POST" }),
+  calibrationProfiles: () => request<CalibrationSummary[]>("/api/calibration/profiles"),
+  activeCalibration: () => request<CalibrationProfile | null>("/api/calibration/active"),
+  importCalibration: (profile: unknown) => request<CalibrationSummary>("/api/calibration/profiles", { method: "POST", body: JSON.stringify(profile) }),
+  activateCalibration: (profileId: string) => request<CalibrationProfile>(`/api/calibration/activate/${encodeURIComponent(profileId)}`, { method: "POST" }),
+  rollbackCalibration: () => request<CalibrationProfile>("/api/calibration/rollback", { method: "POST" }),
   simulatedButton: (pressed: boolean) => request<{ accepted_simulated_action: boolean; state: string; simulated_action_count: number }>("/api/simulation/button", { method: "POST", body: JSON.stringify({ pressed }) }),
   simulatedTrack: () => request<Status>("/api/simulation/track", { method: "POST" }),
   sessions: () => request<Session[]>("/api/sessions"),
+  timeline: (sessionId: string) => request<SessionTimeline>(`/api/sessions/${encodeURIComponent(sessionId)}/timeline`),
   startSession: () => request<Session>("/api/sessions/start", { method: "POST" }),
   stopSession: () => request<Session>("/api/sessions/stop", { method: "POST" }),
   stop: () => request<Status>("/api/control/stop", { method: "POST" }),

@@ -22,6 +22,10 @@ test("live simulator controls are connected to the backend", async ({ page, requ
     await page.screenshot({ path: `${screenshotDir}/live-simulator.png`, fullPage: true });
 
     await page.getByRole("button", { name: "Calibration & tuning" }).click();
+    await expect(page.getByText("Calibration profiles")).toBeVisible();
+    await page.getByLabel("Import validated profile JSON").fill("{");
+    await page.getByRole("button", { name: "Import profile" }).click();
+    await expect(page.getByText("Paste a valid JSON calibration profile.")).toBeVisible();
     const threshold = page.getByLabel(/Darkness threshold/);
     await threshold.fill("999");
     await expect(page.getByRole("button", { name: "Apply settings" })).toBeDisabled();
@@ -46,6 +50,9 @@ test("live simulator controls are connected to the backend", async ({ page, requ
     const currentSessions = await (await request.get("http://127.0.0.1:8000/api/sessions")).json() as { id: string }[];
     const recorded = currentSessions.find((session) => !priorSessions.some((prior) => prior.id === session.id));
     expect(recorded).toBeDefined();
+    await page.getByRole("row").filter({ hasText: recorded!.id }).getByRole("button", { name: "Inspect" }).click();
+    await expect(page.getByRole("heading", { name: "Source timeline" })).toBeVisible();
+    await expect(page.locator(".timeline-summary")).toContainText("recorded frames");
     await page.getByRole("button", { name: "Dataset & evaluation" }).click();
     await page.getByLabel("Recording session").selectOption(recorded!.id);
     try {

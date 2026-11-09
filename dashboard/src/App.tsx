@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type BaselineComparison, type ConfigRevision, type DatasetFrame, type DetectorConfig, type ExperimentSummary, type ReplayAction, type ReplayStatus, type Session, type Status } from "./api";
+import { api, type BaselineComparison, type CalibrationProfile, type CalibrationSummary, type ConfigRevision, type DatasetFrame, type DetectorConfig, type ExperimentSummary, type ReplayAction, type ReplayStatus, type Session, type SessionTimeline, type Status } from "./api";
 
 type Page = "live" | "tuning" | "sessions" | "dataset" | "diagnostics";
 type Task = "stop" | "start" | "finish" | "apply" | "label" | null;
@@ -160,14 +160,14 @@ export function configError(config: DetectorConfig): string | null {
   return null;
 }
 
-function ConfigHistory({ config, onRollback }: { config: DetectorConfig | null; onRollback: (config: DetectorConfig) => void }) {
+function ConfigHistory({ config, connected, onRollback }: { config: DetectorConfig | null; connected: boolean; onRollback: (config: DetectorConfig) => void }) {
   const [history, setHistory] = useState<ConfigRevision[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    if (!config) return;
+    if (!config || !connected) return;
     void api.configHistory().then(setHistory).catch((failure: Error) => setError(failure.message));
-  }, [config]);
+  }, [config, connected]);
 
   async function rollback() {
     setBusy(true);
@@ -186,16 +186,71 @@ function ConfigHistory({ config, onRollback }: { config: DetectorConfig | null; 
   return <section className="panel history-panel">
     <div className="panel-heading"><h2>Detector history</h2><span className="panel-note">Saved revisions</span></div>
     <p>Rollback restores the previous detector snapshot and disarms simulated tracking.</p>
-    <button className="secondary-button" disabled={busy || history.length < 2} onClick={() => void rollback()}>{busy ? "Restoring…" : "Roll back one revision"}</button>
+    <button className="secondary-button" disabled={!connected || busy || history.length < 2} onClick={() => void rollback()}>{busy ? "Restoring…" : "Roll back one revision"}</button>
     {error && <p className="form-error" role="alert">{error}</p>}
     <div className="history-list">{history.slice(0, 5).map((item) => <div key={item.revision}><strong>Revision {item.revision}</strong><span>{new Date(item.created_at).toLocaleString()}</span><span>Threshold {item.config.threshold}; area {item.config.min_area_px}–{item.config.max_area_px} px²; horizon {item.config.prediction_ms} ms</span></div>)}</div>
   </section>;
 }
 
-function Tuning({ config, staged, setStaged, busy, onApply, onReset, onRollback }: {
+function CalibrationProfiles({ connected }: { connected: boolean }) {
+  const [profiles, setProfiles] = useState<CalibrationSummary[]>([]);
+  const [active, setActive] = useState<CalibrationProfile | null>(null);
+  const [draftJson, setDraftJson] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  async function refresh() {
+    const [nextProfiles, nextActive] = await Promise.all([api.calibrationProfiles(), api.activeCalibration()]);
+    setProfiles(nextProfiles);
+    setActive(nextActive);
+  }
+
+  useEffect(() => {
+    if (!connected) { setMessage("Backend disconnected."); return; }
+    void refresh().then(() => setMessage(null)).catch((error: Error) => setMessage(error.message));
+  }, [connected]);
+
+  async function change(action: () => Promise<unknown>, success: string) {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await action();
+      await refresh();
+      setMessage(success);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Calibration operation failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function importDraft() {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(draftJson);
+    } catch {
+      setMessage("Paste a valid JSON calibration profile.");
+      return;
+    }
+    void change(() => api.importCalibration(parsed), "Calibration profile imported as an immutable revision.");
+  }
+
+  return <section className="panel calibration-panel">
+    <div className="panel-heading"><h2>Calibration profiles</h2><span className="panel-note">Measured evidence required for metric use</span></div>
+    {active ? <p>Active: <strong>{active.profile_id}</strong> · color {active.color.device_id} at {active.color.width_px} × {active.color.height_px} px · {active.depth ? `depth ${active.depth.device_id}` : "color-only draft"} · {active.evidence ? `reviewed by ${active.evidence.reviewer}` : "no validation evidence"}</p> : <p>No calibration profile is active. Metric geometry remains unavailable.</p>}
+    <div className="calibration-list">{profiles.map((profile) => <div key={profile.profile_id}><strong>{profile.profile_id}</strong><span>{profile.active ? "Active" : new Date(profile.imported_at).toLocaleString()}</span><button className="secondary-button" disabled={!connected || busy || profile.active} onClick={() => void change(() => api.activateCalibration(profile.profile_id), "Calibration profile activated; tracking disarmed.")}>Activate</button></div>)}</div>
+    <button className="secondary-button" disabled={!connected || busy || profiles.length < 2} onClick={() => void change(api.rollbackCalibration, "Previous calibration activation restored; tracking disarmed.")}>Roll back activation</button>
+    <label className="calibration-import"><span>Import validated profile JSON</span><textarea value={draftJson} maxLength={65536} onChange={(event) => setDraftJson(event.target.value)} placeholder="Paste the output of the color calibration tool or a measured profile." /></label>
+    <button className="primary-button" disabled={!connected || busy || !draftJson.trim()} onClick={importDraft}>Import profile</button>
+    {message && <p role="status">{message}</p>}
+  </section>;
+}
+
+function Tuning({ config, staged, setStaged, connected, busy, onApply, onReset, onRollback }: {
   config: DetectorConfig | null;
   staged: DetectorConfig | null;
   setStaged: (config: DetectorConfig) => void;
+  connected: boolean;
   busy: boolean;
   onApply: () => void;
   onReset: () => void;
@@ -221,11 +276,12 @@ function Tuning({ config, staged, setStaged, busy, onApply, onReset, onRollback 
               ))}
             </div>
             {validation && <p className="form-error" role="alert">{validation}</p>}
-            <div className="form-actions"><button className="secondary-button" disabled={!dirty || busy} onClick={onReset}>Discard edits</button><button className="primary-button" disabled={!dirty || !!validation || busy} onClick={onApply}>{busy ? "Applying…" : "Apply settings"}</button></div>
+            <div className="form-actions"><button className="secondary-button" disabled={!dirty || busy} onClick={onReset}>Discard edits</button><button className="primary-button" disabled={!connected || !dirty || !!validation || busy} onClick={onApply}>{busy ? "Applying…" : "Apply settings"}</button></div>
           </>
         ) : <p className="empty-message">Configuration is unavailable while the backend is disconnected.</p>}
       </section>
-      <ConfigHistory config={config} onRollback={onRollback} />
+      <ConfigHistory config={config} connected={connected} onRollback={onRollback} />
+      <CalibrationProfiles connected={connected} />
       <section className="panel notice-panel"><h2>Physical calibration</h2><p>Camera intrinsics, depth registration, and axis limits require measured device profiles. Those settings are not editable from this simulator panel.</p></section>
     </>
   );
@@ -297,14 +353,37 @@ function Sessions({ sessions, connected, busy, mode, onStart, onStop, onRefresh 
   onRefresh: () => void;
 }) {
   const active = sessions.find((session) => session.ended_at == null);
+  const [selectedId, setSelectedId] = useState("");
+  const [timeline, setTimeline] = useState<SessionTimeline | null>(null);
+  const [timelineError, setTimelineError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!selectedId && sessions.length) setSelectedId(sessions[0].id);
+  }, [selectedId, sessions]);
+  useEffect(() => {
+    if (!selectedId) return;
+    let activeRequest = true;
+    void api.timeline(selectedId).then((next) => {
+      if (activeRequest) { setTimeline(next); setTimelineError(null); }
+    }).catch((error: Error) => { if (activeRequest) setTimelineError(error.message); });
+    return () => { activeRequest = false; };
+  }, [selectedId]);
   return (
     <>
       <div className="section-title"><div><p className="eyebrow">Evidence</p><h1>Recording sessions</h1><p>Recorded simulation observations remain labeled as synthetic.</p></div><div className="button-row"><button className="secondary-button" onClick={onRefresh} disabled={!connected || busy !== null}>Refresh</button>{mode !== "replay" && (active ? <button className="primary-button" onClick={onStop} disabled={!connected || busy !== null}>{busy === "finish" ? "Stopping…" : "Stop recording"}</button> : <button className="primary-button" onClick={onStart} disabled={!connected || busy !== null}>{busy === "start" ? "Starting…" : "Start recording"}</button>)}</div></div>
       {mode === "replay" && <ReplayControls />}
       <section className="panel">
         <div className="panel-heading"><h2>Session history</h2><span className="panel-note">{sessions.length} sessions</span></div>
-        {sessions.length ? <div className="table-scroll"><table><thead><tr><th>Session</th><th>Started</th><th>Status</th><th>Frames</th></tr></thead><tbody>{sessions.map((session) => <tr key={session.id}><td className="mono">{session.id}</td><td>{new Date(session.started_at).toLocaleString()}</td><td>{session.ended_at ? "Complete" : "Recording"}</td><td>{session.frame_count}</td></tr>)}</tbody></table></div> : <p className="empty-message">No sessions have been recorded yet.</p>}
+        {sessions.length ? <div className="table-scroll"><table><thead><tr><th>Session</th><th>Started</th><th>Status</th><th>Frames</th><th>Timeline</th></tr></thead><tbody>{sessions.map((session) => <tr key={session.id}><td className="mono">{session.id}</td><td>{new Date(session.started_at).toLocaleString()}</td><td>{session.ended_at ? "Complete" : "Recording"}</td><td>{session.frame_count}</td><td><button className="secondary-button" onClick={() => { setTimeline(null); setSelectedId(session.id); }}>Inspect</button></td></tr>)}</tbody></table></div> : <p className="empty-message">No sessions have been recorded yet.</p>}
       </section>
+      {selectedId && <section className="panel timeline-panel">
+        <div className="panel-heading"><h2>Source timeline</h2><span className="panel-note mono">{selectedId}</span></div>
+        {timelineError && <p className="form-error" role="alert">{timelineError}</p>}
+        {timeline?.session_id === selectedId ? <>
+          <div className="timeline-summary"><span>{timeline.frame_count} recorded frames</span><span>{timeline.dropped_recording_frames} dropped by writer</span><span>{timeline.gap_count} source gaps or timestamp errors</span><span>Median interval {fixed(timeline.nominal_source_interval_s, 3)} s</span></div>
+          {timeline.gaps.length ? <ul className="gap-list">{timeline.gaps.map((gap) => <li key={`${gap.after_frame_id}-${gap.before_frame_id}`}><strong>#{gap.after_frame_id} to #{gap.before_frame_id}</strong><span>{gap.reason.replaceAll("_", " ")}; {gap.missing_frame_ids} missing IDs; {fixed(gap.source_gap_s, 3)} s source interval</span></li>)}</ul> : <p className="empty-message">No gaps found in the recorded source timeline.</p>}
+          {timeline.gaps_truncated && <p className="panel-note">Showing the first 200 gap markers.</p>}
+        </> : <p className="empty-message">Loading timeline.</p>}
+      </section>}
       {mode !== "replay" && <section className="panel notice-panel"><h2>Replay</h2><p>Replay remains isolated from physical outputs. Open a recorded session with the backend replay command to use the transport controls.</p></section>}
     </>
   );
@@ -491,7 +570,7 @@ export function App() {
         <div className="content-wrap">
           {message && <div className="toast" role="status"><span>{message}</span><button aria-label="Dismiss message" onClick={() => setMessage(null)}>×</button></div>}
           {page === "live" && <Live status={status} connected={connected} busy={busy === "stop"} onStop={() => void perform("stop", api.stop, "Controller stopped and disarmed.")} />}
-          {page === "tuning" && <Tuning config={config} staged={staged} setStaged={setStaged} busy={busy === "apply"} onApply={() => void applyConfig()} onReset={() => setStaged(config)} onRollback={(restored) => { setConfig(restored); setStaged(restored); setMessage("Previous detector revision restored."); }} />}
+          {page === "tuning" && <Tuning config={config} staged={staged} setStaged={setStaged} connected={connected} busy={busy === "apply"} onApply={() => void applyConfig()} onReset={() => setStaged(config)} onRollback={(restored) => { setConfig(restored); setStaged(restored); setMessage("Previous detector revision restored."); }} />}
           {page === "sessions" && <Sessions sessions={sessions} connected={connected} busy={busy} mode={status?.mode ?? null} onStart={() => void perform("start", api.startSession, "Recording started.")} onStop={() => void perform("finish", api.stopSession, "Recording stopped.")} onRefresh={() => void api.sessions().then(setSessions).catch((error: Error) => setMessage(error.message))} />}
           {page === "dataset" && <Dataset sessions={sessions} connected={connected} busy={busy} onSave={(sessionId, frameId, visible, box) => perform("label", () => api.saveLabel(sessionId, frameId, visible, box), "Manual label saved.")} setMessage={setMessage} />}
           {page === "diagnostics" && <Diagnostics status={status} />}

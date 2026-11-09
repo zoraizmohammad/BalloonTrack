@@ -137,6 +137,13 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
             headers={"Content-Disposition": f"attachment; filename={session_id}.csv"},
         )
 
+    @app.get("/api/sessions/{session_id}/timeline")
+    def session_timeline(session_id: str) -> dict:
+        try:
+            return owned_runtime.store.timeline(session_id)
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+
     @app.get("/api/datasets/frames")
     def dataset_frames(session_id: str) -> list[dict]:
         try:
