@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=65.5"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "balloontrack"
+version = "0.1.0"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+  "fastapi==0.116.1",
+  "uvicorn==0.24.0",
+  "pydantic==2.11.7",
+  "numpy==2.2.2",
+  "opencv-python-headless==4.12.0.88",
+  "pyserial==3.5",
+]
+
+[project.optional-dependencies]
+test = ["pytest==8.4.2", "httpx==0.28.1"]
+
+[project.scripts]
+balloontrack = "balloontrack.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
