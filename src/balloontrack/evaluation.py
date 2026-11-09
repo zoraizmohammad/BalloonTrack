@@ -1,6 +1,22 @@
 from __future__ import annotations
 
 from statistics import median
+import math
+
+
+def wilson_interval(successes: int, trials: int) -> tuple[float, float] | None:
+    if trials == 0:
+        return None
+    z = 1.96
+    proportion = successes / trials
+    denominator = 1 + z * z / trials
+    center = (proportion + z * z / (2 * trials)) / denominator
+    radius = (
+        z
+        * math.sqrt(proportion * (1 - proportion) / trials + z * z / (4 * trials * trials))
+        / denominator
+    )
+    return max(0.0, center - radius), min(1.0, center + radius)
 
 
 def summarize_labeled_frames(frames: list[dict]) -> dict:
@@ -33,7 +49,9 @@ def summarize_labeled_frames(frames: list[dict]) -> dict:
         "positive_frames": positives,
         "negative_frames": negatives,
         "detection_recall": detected_positives / positives if positives else None,
+        "detection_recall_ci95": wilson_interval(detected_positives, positives),
         "false_positive_rate": false_positives / negatives if negatives else None,
+        "false_positive_rate_ci95": wilson_interval(false_positives, negatives),
         "median_localization_error_px": median(errors_px) if errors_px else None,
         "source": "manual labels on recorded frames; synthetic if session mode was simulation",
     }

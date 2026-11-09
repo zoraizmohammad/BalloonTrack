@@ -42,6 +42,7 @@ def test_manual_labels_and_summary(tmp_path: Path) -> None:
         ).json()
         assert summary["positive_frames"] == 1
         assert summary["detection_recall"] == 1.0
+        assert summary["detection_recall_ci95"][0] < 1.0
         assert summary["unlabeled_frames"] >= 0
         export = client.get(f"/api/sessions/{session['id']}/export.csv")
         assert export.status_code == 200

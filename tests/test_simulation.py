@@ -1,4 +1,6 @@
 from pathlib import Path
+import queue
+import time
 
 import numpy as np
 import cv2
@@ -87,11 +89,14 @@ def test_api_config_stop_record_and_replay(tmp_path: Path) -> None:
             == 422
         )
         started = client.post("/api/sessions/start").json()
+        assert len(started["config_hash"]) == 64
+        assert started["calibration_profile_id"] is None
         frame = SimulatedScene().frame(10, 1.0)
         runtime.process(frame)
         stopped = client.post("/api/sessions/stop").json()
         assert started["id"] == stopped["id"]
         assert stopped["frame_count"] >= 1
+        assert stopped["dropped_frames"] == 0
         assert client.post("/api/control/stop").json()["controller"]["state"] == "DISARMED"
         assert client.post("/api/control/stop").status_code == 200
     replay = Runtime(mode="replay", data_dir=tmp_path, replay_id=started["id"])
@@ -118,3 +123,33 @@ def test_hardware_mode_blocked_and_simulation_cannot_open_devices(
         assert "blocked" in str(error)
     else:
         raise AssertionError("hardware mode unexpectedly started")
+
+
+def test_recording_queue_reports_overload(tmp_path: Path) -> None:
+    runtime = Runtime(data_dir=tmp_path)
+    runtime.store.start("simulation")
+    runtime.record_queue = queue.Queue(maxsize=1)
+    assert runtime.scene is not None
+    frame = runtime.scene.frame(1, 0.1)
+    runtime.record_queue.put((frame, 0, None))
+    runtime.process(frame)
+    assert runtime.status()["recording_dropped_frames"] == 1
+    assert runtime.store.stop(dropped_frames=runtime.recording_dropped)["dropped_frames"] == 1
+
+
+def test_recording_write_failure_does_not_stop_tracking(tmp_path: Path, monkeypatch) -> None:
+    runtime = Runtime(data_dir=tmp_path)
+
+    def failed_write(*args, **kwargs):
+        raise OSError("simulated disk failure")
+
+    monkeypatch.setattr(runtime.store, "append", failed_write)
+    with TestClient(create_app(runtime)) as client:
+        client.post("/api/sessions/start")
+        for _ in range(100):
+            if runtime.recording_error:
+                break
+            time.sleep(0.01)
+        assert runtime.recording_error == "simulated disk failure"
+        assert runtime.store.active_id is None
+        assert client.get("/api/status").json()["mode"] == "simulation"

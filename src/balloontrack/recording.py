@@ -17,6 +17,20 @@ from balloontrack.simulation import SimulatedFrame
 
 
 class SessionStore:
+    SESSION_KEYS = (
+        "id",
+        "started_at",
+        "ended_at",
+        "frame_count",
+        "mode",
+        "schema_version",
+        "dropped_frames",
+        "config_hash",
+        "calibration_profile_id",
+        "calibration_hash",
+        "code_commit",
+    )
+
     def __init__(self, root: Path, max_frames: int = 9000) -> None:
         self.root = root.resolve()
         self.root.mkdir(parents=True, exist_ok=True)
@@ -30,7 +44,10 @@ class SessionStore:
                 CREATE TABLE IF NOT EXISTS sessions (
                     id TEXT PRIMARY KEY, started_at TEXT NOT NULL, ended_at TEXT,
                     frame_count INTEGER NOT NULL DEFAULT 0, mode TEXT NOT NULL,
-                    schema_version INTEGER NOT NULL DEFAULT 1
+                    schema_version INTEGER NOT NULL DEFAULT 2,
+                    dropped_frames INTEGER NOT NULL DEFAULT 0,
+                    config_hash TEXT, calibration_profile_id TEXT,
+                    calibration_hash TEXT, code_commit TEXT
                 );
                 CREATE TABLE IF NOT EXISTS frames (
                     session_id TEXT NOT NULL, frame_id INTEGER NOT NULL, time_s REAL NOT NULL,
@@ -45,6 +62,16 @@ class SessionStore:
                 );
             """
             )
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(sessions)")}
+            for name, definition in (
+                ("dropped_frames", "INTEGER NOT NULL DEFAULT 0"),
+                ("config_hash", "TEXT"),
+                ("calibration_profile_id", "TEXT"),
+                ("calibration_hash", "TEXT"),
+                ("code_commit", "TEXT"),
+            ):
+                if name not in columns:
+                    connection.execute(f"ALTER TABLE sessions ADD COLUMN {name} {definition}")
 
     def _connect(self) -> sqlite3.Connection:
         return sqlite3.connect(self.database, timeout=5)
@@ -52,13 +79,18 @@ class SessionStore:
     def list_sessions(self) -> list[dict]:
         with self.lock, self._connect() as connection:
             rows = connection.execute(
-                "SELECT id, started_at, ended_at, frame_count, mode FROM sessions ORDER BY started_at DESC"
+                "SELECT id, started_at, ended_at, frame_count, mode, schema_version, dropped_frames, config_hash, calibration_profile_id, calibration_hash, code_commit FROM sessions ORDER BY started_at DESC"
             ).fetchall()
-        return [
-            dict(zip(("id", "started_at", "ended_at", "frame_count", "mode"), row)) for row in rows
-        ]
+        return [dict(zip(self.SESSION_KEYS, row)) for row in rows]
 
-    def start(self, mode: str) -> dict:
+    def start(
+        self,
+        mode: str,
+        config_hash: str | None = None,
+        calibration_profile_id: str | None = None,
+        calibration_hash: str | None = None,
+        code_commit: str | None = None,
+    ) -> dict:
         with self.lock:
             if self.active_id is not None:
                 raise ValueError("a session is already recording")
@@ -67,8 +99,16 @@ class SessionStore:
             (self.root / session_id).mkdir()
             with self._connect() as connection:
                 connection.execute(
-                    "INSERT INTO sessions (id, started_at, mode) VALUES (?, ?, ?)",
-                    (session_id, started_at, mode),
+                    "INSERT INTO sessions (id, started_at, mode, schema_version, config_hash, calibration_profile_id, calibration_hash, code_commit) VALUES (?, ?, ?, 2, ?, ?, ?, ?)",
+                    (
+                        session_id,
+                        started_at,
+                        mode,
+                        config_hash,
+                        calibration_profile_id,
+                        calibration_hash,
+                        code_commit,
+                    ),
                 )
             self.active_id = session_id
         return {
@@ -77,9 +117,15 @@ class SessionStore:
             "ended_at": None,
             "frame_count": 0,
             "mode": mode,
+            "schema_version": 2,
+            "dropped_frames": 0,
+            "config_hash": config_hash,
+            "calibration_profile_id": calibration_profile_id,
+            "calibration_hash": calibration_hash,
+            "code_commit": code_commit,
         }
 
-    def stop(self) -> dict:
+    def stop(self, dropped_frames: int = 0) -> dict:
         with self.lock:
             if self.active_id is None:
                 raise ValueError("no session is recording")
@@ -87,14 +133,15 @@ class SessionStore:
             ended_at = datetime.now(timezone.utc).isoformat()
             with self._connect() as connection:
                 connection.execute(
-                    "UPDATE sessions SET ended_at=? WHERE id=?", (ended_at, session_id)
+                    "UPDATE sessions SET ended_at=?, dropped_frames=? WHERE id=?",
+                    (ended_at, dropped_frames, session_id),
                 )
                 row = connection.execute(
-                    "SELECT id, started_at, ended_at, frame_count, mode FROM sessions WHERE id=?",
+                    "SELECT id, started_at, ended_at, frame_count, mode, schema_version, dropped_frames, config_hash, calibration_profile_id, calibration_hash, code_commit FROM sessions WHERE id=?",
                     (session_id,),
                 ).fetchone()
             self.active_id = None
-        return dict(zip(("id", "started_at", "ended_at", "frame_count", "mode"), row))
+        return dict(zip(self.SESSION_KEYS, row))
 
     def append(self, frame: SimulatedFrame, receipt_ns: int, target: dict | None) -> None:
         with self.lock:
@@ -136,6 +183,15 @@ class SessionStore:
                 )
 
     def replay_frames(self, session_id: str) -> Iterator[SimulatedFrame]:
+        rows = self.replay_index(session_id)
+
+        def read_frames() -> Iterator[SimulatedFrame]:
+            for row in rows:
+                yield self.load_replay_frame(session_id, row)
+
+        return read_frames()
+
+    def replay_index(self, session_id: str) -> list[tuple[int, float, str, str]]:
         self._validate_session_id(session_id)
         with self._connect() as connection:
             rows = connection.execute(
@@ -144,26 +200,28 @@ class SessionStore:
             ).fetchall()
         if not rows:
             raise ValueError("session has no frames")
+        return rows
 
-        def read_frames() -> Iterator[SimulatedFrame]:
-            for frame_id, time_s, color_name, depth_name in rows:
-                directory = self.root / session_id
-                color = cv2.imdecode(
-                    np.frombuffer((directory / color_name).read_bytes(), np.uint8), cv2.IMREAD_COLOR
-                )
-                if color is None:
-                    raise ValueError("recorded color frame is unreadable")
-                with np.load(directory / depth_name) as depth:
-                    yield SimulatedFrame(
-                        color,
-                        depth["depth_m"],
-                        depth["valid"],
-                        frame_id,
-                        time_s,
-                        (float("nan"), float("nan")),
-                    )
-
-        return read_frames()
+    def load_replay_frame(
+        self, session_id: str, row: tuple[int, float, str, str]
+    ) -> SimulatedFrame:
+        self._validate_session_id(session_id)
+        frame_id, time_s, color_name, depth_name = row
+        directory = self.root / session_id
+        color = cv2.imdecode(
+            np.frombuffer((directory / color_name).read_bytes(), np.uint8), cv2.IMREAD_COLOR
+        )
+        if color is None:
+            raise ValueError("recorded color frame is unreadable")
+        with np.load(directory / depth_name) as depth:
+            return SimulatedFrame(
+                color,
+                depth["depth_m"],
+                depth["valid"],
+                frame_id,
+                time_s,
+                (float("nan"), float("nan")),
+            )
 
     @staticmethod
     def _validate_session_id(session_id: str) -> None:
@@ -241,6 +299,12 @@ class SessionStore:
     def export_csv(self, session_id: str) -> str:
         self._validate_session_id(session_id)
         with self._connect() as connection:
+            session = connection.execute(
+                "SELECT mode, schema_version, config_hash, calibration_profile_id, calibration_hash, code_commit FROM sessions WHERE id=?",
+                (session_id,),
+            ).fetchone()
+            if session is None:
+                raise ValueError("session not found")
             rows = connection.execute(
                 """
                 SELECT f.frame_id, f.time_s, f.receipt_ns, f.target_json, l.visible, l.box_json
@@ -260,6 +324,12 @@ class SessionStore:
                 "detected_y_px",
                 "manual_visible",
                 "manual_box_xywh",
+                "session_mode",
+                "recording_schema_version",
+                "detector_config_sha256",
+                "calibration_profile_id",
+                "calibration_sha256",
+                "code_commit",
             )
         )
         for frame_id, time_s, receipt_ns, target_json, visible, box_json in rows:
@@ -273,6 +343,7 @@ class SessionStore:
                     target["y_px"] if target else "",
                     "" if visible is None else visible,
                     box_json or "",
+                    *session,
                 )
             )
         return output.getvalue()

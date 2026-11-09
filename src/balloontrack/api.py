@@ -3,6 +3,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from pathlib import Path
 import time
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, Response, StreamingResponse
@@ -12,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from balloontrack.config import DetectorConfig
 from balloontrack.calibration import CalibrationProfile
 from balloontrack.evaluation import summarize_labeled_frames
+from balloontrack.experiments import compare_image_space_baselines
 from balloontrack.runtime import Runtime
 
 
@@ -22,6 +24,20 @@ class FrameLabel(BaseModel):
     frame_id: int = Field(ge=0)
     visible: bool
     box: tuple[float, float, float, float] | None = None
+
+
+class ReplayCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    action: Literal["play", "pause", "seek", "speed"]
+    frame_index: int | None = Field(default=None, ge=0)
+    speed: float | None = Field(default=None, ge=0.25, le=2)
+
+
+class SimulatedButtonCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    pressed: bool
 
 
 def create_app(runtime: Runtime | None = None) -> FastAPI:
@@ -40,6 +56,20 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
     def status() -> dict:
         return owned_runtime.status()
 
+    @app.get("/api/replay/status")
+    def replay_status() -> dict:
+        try:
+            return owned_runtime.replay_status()
+        except ValueError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+
+    @app.post("/api/replay/control")
+    def replay_control(command: ReplayCommand) -> dict:
+        try:
+            return owned_runtime.control_replay(command.action, command.frame_index, command.speed)
+        except ValueError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+
     @app.get("/api/config", response_model=DetectorConfig)
     def get_config() -> DetectorConfig:
         return owned_runtime.config
@@ -48,9 +78,34 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
     def put_config(config: DetectorConfig) -> DetectorConfig:
         return owned_runtime.update_config(config)
 
+    @app.get("/api/config/history")
+    def config_history() -> list[dict]:
+        return owned_runtime.config_store.history()
+
+    @app.post("/api/config/rollback", response_model=DetectorConfig)
+    def rollback_config() -> DetectorConfig:
+        try:
+            return owned_runtime.rollback_config()
+        except ValueError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+
     @app.post("/api/control/stop")
     def stop() -> dict:
         return owned_runtime.stop()
+
+    @app.post("/api/simulation/button")
+    def simulated_button(command: SimulatedButtonCommand) -> dict:
+        try:
+            return owned_runtime.simulated_button(command.pressed)
+        except ValueError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+
+    @app.post("/api/simulation/track")
+    def simulated_track() -> dict:
+        try:
+            return owned_runtime.simulated_track()
+        except ValueError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
 
     @app.get("/api/sessions")
     def sessions() -> list[dict]:
@@ -59,7 +114,7 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
     @app.post("/api/sessions/start")
     def start_session() -> dict:
         try:
-            return owned_runtime.store.start(owned_runtime.mode)
+            return owned_runtime.start_recording()
         except ValueError as error:
             raise HTTPException(status_code=409, detail=str(error)) from error
 
@@ -111,6 +166,15 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
     def experiment_summary(session_id: str) -> dict:
         try:
             return summarize_labeled_frames(owned_runtime.store.list_frames(session_id))
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+
+    @app.get("/api/experiments/compare")
+    def compare_experiment(session_id: str) -> dict:
+        try:
+            return compare_image_space_baselines(
+                owned_runtime.store, session_id, owned_runtime.config
+            )
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
 
