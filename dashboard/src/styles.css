@@ -645,6 +645,91 @@ th,td{
 .summary-grid .metric {
   background: #f9fbf9;
 }
+.replay-panel {
+  margin-bottom: 16px;
+}
+.replay-topline {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  color: #567067;
+  font-size: 12px;
+}
+.replay-topline strong {
+  color: #284c3a;
+}
+.scrub-control {
+  display: grid;
+  gap: 8px;
+  margin: 20px 0;
+  color: #63766a;
+  font-size: 11px;
+}
+.scrub-control input {
+  width: 100%;
+  accent-color: #27654b;
+}
+.replay-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.replay-actions label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  color: #63766a;
+  font-size: 11px;
+}
+.replay-actions select {
+  min-height: 36px;
+  border: 1px solid #cdd9d1;
+  border-radius: 5px;
+  background: #fbfdfb;
+  color: #263b32;
+  padding: 0 8px;
+}
+.replay-isolation {
+  margin: 18px 0 0;
+  color: #6e8075;
+  font-size: 11px;
+}
+.simulation-panel, .history-panel, .comparison-panel {
+  margin-top: 16px;
+}
+.simulation-panel > p, .history-panel > p, .comparison-panel > p {
+  color: #63766a;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.simulation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 16px 0;
+}
+.history-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+}
+.history-list > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 10px;
+  background: #f9fbf9;
+  color: #63766a;
+  font-size: 11px;
+}
+.history-list strong {
+  color: #284c3a;
+}
+.comparison-panel .summary-grid {
+  margin-top: 16px;
+}
 @media(max-width:950px) {
   .dataset-grid { grid-template-columns: 1fr; }
   .frame-list-scroll { max-height: 200px; }

@@ -202,7 +202,7 @@ class Runtime:
             if self.mode == "simulation":
                 assert self.scene is not None
                 frame = self.scene.frame(
-                    self.frame_id + 1, (time.monotonic_ns() - self.start_ns) / 1e9
+                    self.frame_id + 1, (self.frame_id + 1) / self.frame_rate_hz
                 )
                 self.process(frame)
                 next_tick += 1 / self.frame_rate_hz

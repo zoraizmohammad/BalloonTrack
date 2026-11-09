@@ -30,6 +30,10 @@ test("live simulator controls are connected to the backend", async ({ page, requ
     await expect(page.getByText("Detector settings applied.")).toBeVisible();
     const changedConfig = await (await request.get("http://127.0.0.1:8000/api/config")).json() as { threshold: number };
     expect(changedConfig.threshold).toBe(initialConfig.threshold + 1);
+    await page.getByRole("button", { name: "Roll back one revision" }).click();
+    await expect(page.getByText("Previous detector revision restored.")).toBeVisible();
+    const restoredConfig = await (await request.get("http://127.0.0.1:8000/api/config")).json() as { threshold: number };
+    expect(restoredConfig.threshold).toBe(initialConfig.threshold);
 
     await page.getByRole("button", { name: "Sessions" }).click();
     await page.getByRole("button", { name: "Start recording" }).click();
@@ -56,6 +60,8 @@ test("live simulator controls are connected to the backend", async ({ page, requ
     await page.screenshot({ path: `${screenshotDir}/dataset-review.png`, fullPage: true });
     await expect(page.getByText("Ground-truth labels are entered by a reviewer")).toBeVisible();
     await expect(page.getByRole("button", { name: "Save manual label" })).toBeDisabled();
+    await page.getByRole("button", { name: "Compare baselines" }).click();
+    await expect(page.getByText(/latest median error/)).toBeVisible();
 
     await page.getByRole("button", { name: "Live" }).click();
     await page.getByRole("button", { name: "Stop and disarm" }).click();

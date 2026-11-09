@@ -1,6 +1,6 @@
 # BalloonTrack
 
-BalloonTrack is an ECE 655 classroom project by Sulaiman Khydyr uulu, Ananya Agrawal, and Mohammad Zoraiz. This repository currently runs a seeded black-balloon simulation with a live browser dashboard, OpenCV detection and Kalman tracking, an independent simulated depth view, bounded recording and replay, manual dataset labels, offline threshold search, and calibration/protocol tools. The ESP32 firmware scaffold contains a framed codec and a software safety core. **No physical actuator or stock-toy output is implemented or enabled.**
+BalloonTrack is an ECE 655 classroom project by Sulaiman Khydyr uulu, Ananya Agrawal, and Mohammad Zoraiz. This repository currently runs a seeded black-balloon simulation with a live browser dashboard, OpenCV detection and Kalman tracking, an independent simulated depth view, bounded recording and replay, manual dataset labels, offline threshold search, and calibration/protocol tools. Virtual motion passes through a framed in-memory controller link with sequence, lease, timeout, reconnect, and disarm checks. The ESP32 firmware scaffold contains the matching frame codec and a software safety core. **No physical actuator or stock-toy output is implemented or enabled.**
 
 ![Running simulator dashboard](dashboard/screenshots/live-simulator.png)
 
@@ -28,11 +28,14 @@ Open <http://127.0.0.1:8000>. The host binds to localhost; LAN binding is reject
 
 ## Workflows
 
-- **Live:** See color and separate simulated depth previews, measured image-space centroid, bounded prediction, virtual pan/tilt commands, measured processing rate, and blockers. Virtual angles are illustrative commands, not calibrated platform angles or servo feedback. Stop/disarm is idempotent.
+- **Live:** See color and separate simulated depth previews, measured image-space centroid, bounded prediction, virtual pan/tilt commands, measured processing rate, and blockers. The synthetic scene uses a virtual source clock based on frame number; the displayed processing rate comes from host receipt time. Virtual angles are illustrative commands, not calibrated platform angles or servo feedback. Stop/disarm is idempotent.
 - **Record and review:** Use Sessions to start and stop a recording. Data stays under ignored `data/`; SQLite holds metadata and labels, while JPEG and compressed depth arrays hold media. The Dataset view lets a person mark visible target boxes or negative frames. Detector suggestions are not ground-truth labels. Session provenance marks synthetic recordings.
-- **Replay:** Stop the demo and run `python -m balloontrack.cli replay SESSION_ID` (use the venv Python). Recorded timestamps drive the tracker and playback gaps. Replay never creates hardware drivers. Use `--data-dir PATH` if the recording is elsewhere.
-- **Export:** `GET /api/sessions/SESSION_ID/export.csv` downloads frame timestamps, recorded detections, and manual labels. `GET /api/datasets/frames?session_id=SESSION_ID` returns JSON metadata.
+- **Replay:** Stop the demo and run `python -m balloontrack.cli replay SESSION_ID` (use the venv Python). Replay starts paused; the Sessions view provides play, pause, frame seeking, and 0.25–2× speed. Recorded timestamps drive the tracker even when playback speed changes. Replay never creates hardware drivers. Use `--data-dir PATH` if the recording is elsewhere.
+- **Exercise simulated authorization:** The Live view has a simulation-only button. One fresh press while the synthetic scene is ready creates at most one simulated action; release and explicitly rearm tracking before trying again. Stop disarms. This sends no stock-toy or motor output.
+- **Tune live settings:** The tuning panel stages edits until Apply. The backend saves immutable detector revisions; the history and Roll back operation restore a previous snapshot and disarm the virtual controller.
+- **Export:** `GET /api/sessions/SESSION_ID/export.csv` downloads frame timestamps, recorded detections, manual labels, and recording provenance. `GET /api/datasets/frames?session_id=SESSION_ID` returns JSON metadata.
 - **Tune offline:** After manually labeling positive and negative frames in at least two different sessions, run `python tools/tune.py --train TRAIN_ID --heldout HELDOUT_ID`. This evaluates threshold candidates by session and prints a report; it does not change the live profile.
+- **Compare tracking baselines:** `GET /api/experiments/compare?session_id=SESSION_ID` runs latest observation, filtered estimate, and bounded prediction on the same recorded frames. Each is compared with a manually labeled future image position within a stated time-skew bound. Results are pixel errors and sample counts, not physical contact evidence.
 - **Draft camera intrinsics:** Capture checkerboard images manually, then run `python tools/calibrate_color.py IMAGE_DIR --device-id ID --profile-id ID --corners 7 6 --square-m 0.02 --output draft.json`. The output is a color-only draft. Import it with `POST /api/calibration/profiles`, then activate or roll back through `/api/calibration/activate/{profile_id}` and `/api/calibration/rollback`. Neither operation certifies metric depth or enables hardware.
 
 ## Checks

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type DatasetFrame, type DetectorConfig, type ExperimentSummary, type Session, type Status } from "./api";
+import { api, type BaselineComparison, type ConfigRevision, type DatasetFrame, type DetectorConfig, type ExperimentSummary, type ReplayAction, type ReplayStatus, type Session, type Status } from "./api";
 
 type Page = "live" | "tuning" | "sessions" | "dataset" | "diagnostics";
 type Task = "stop" | "start" | "finish" | "apply" | "label" | null;
@@ -42,6 +42,42 @@ function Preview({ kind, label, connected }: { kind: "color" | "depth"; label: s
       </div>
     </section>
   );
+}
+
+function SimulatedAuthorizationPanel({ status, connected }: { status: Status; connected: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const controller = status.controller;
+
+  async function send(action: "press" | "release" | "rearm") {
+    setBusy(true);
+    setMessage(null);
+    try {
+      if (action === "rearm") {
+        await api.simulatedTrack();
+        setMessage("Simulated tracking rearmed.");
+      } else {
+        const result = await api.simulatedButton(action === "press");
+        setMessage(result.accepted_simulated_action ? "One simulated action accepted." : `Simulated button ${action} recorded. No action accepted.`);
+      }
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Simulation control failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="panel simulation-panel">
+    <div className="panel-heading"><h2>Simulated authorization</h2><span className="panel-note">No physical output path</span></div>
+    <p>One fresh simulated press while READY permits one simulated action. Release, then rearm tracking for another attempt.</p>
+    <div className="simulation-actions">
+      <button className="primary-button" disabled={!connected || busy || controller.button_pressed || controller.state !== "READY"} onClick={() => void send("press")}>Press simulated button</button>
+      <button className="secondary-button" disabled={!connected || busy || !controller.button_pressed} onClick={() => void send("release")}>Release simulated button</button>
+      <button className="secondary-button" disabled={!connected || busy || controller.button_pressed || controller.state !== "DISARMED"} onClick={() => void send("rearm")}>Rearm simulated tracking</button>
+    </div>
+    <p className="panel-note">Simulated actions: {controller.simulated_action_count ?? 0}</p>
+    {message && <p role="status">{message}</p>}
+  </section>;
 }
 
 function Live({ status, connected, busy, onStop }: {
@@ -99,6 +135,7 @@ function Live({ status, connected, busy, onStop }: {
           {!status?.controller.feedback_available && <p className="caution">Measured servo feedback is unavailable. Angles above are commands.</p>}
         </section>
       </div>
+      {status?.mode === "simulation" && <SimulatedAuthorizationPanel status={status} connected={connected} />}
       <section className="panel notice-panel">
         <h2>Geometry readiness</h2>
         <p>Metric 3D association is unavailable until the separate camera and depth sensor are calibrated and validated. The color overlay uses image pixels only.</p>
@@ -107,7 +144,7 @@ function Live({ status, connected, busy, onStop }: {
   );
 }
 
-const fields: { key: keyof DetectorConfig; label: string; min: number; max: number; step: number; unit: string; help: string }[] = [
+const fields: { key: Exclude<keyof DetectorConfig, "schema_version">; label: string; min: number; max: number; step: number; unit: string; help: string }[] = [
   { key: "threshold", label: "Darkness threshold", min: 0, max: 255, step: 1, unit: "gray level", help: "Pixels below this brightness enter the candidate mask." },
   { key: "min_area_px", label: "Minimum area", min: 10, max: 100000, step: 1, unit: "px²", help: "Rejects small dark specks." },
   { key: "max_area_px", label: "Maximum area", min: 10, max: 307200, step: 1, unit: "px²", help: "Rejects broad dark regions." },
@@ -123,13 +160,46 @@ export function configError(config: DetectorConfig): string | null {
   return null;
 }
 
-function Tuning({ config, staged, setStaged, busy, onApply, onReset }: {
+function ConfigHistory({ config, onRollback }: { config: DetectorConfig | null; onRollback: (config: DetectorConfig) => void }) {
+  const [history, setHistory] = useState<ConfigRevision[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!config) return;
+    void api.configHistory().then(setHistory).catch((failure: Error) => setError(failure.message));
+  }, [config]);
+
+  async function rollback() {
+    setBusy(true);
+    setError(null);
+    try {
+      const restored = await api.rollbackConfig();
+      onRollback(restored);
+      setHistory(await api.configHistory());
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Rollback failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="panel history-panel">
+    <div className="panel-heading"><h2>Detector history</h2><span className="panel-note">Saved revisions</span></div>
+    <p>Rollback restores the previous detector snapshot and disarms simulated tracking.</p>
+    <button className="secondary-button" disabled={busy || history.length < 2} onClick={() => void rollback()}>{busy ? "Restoring…" : "Roll back one revision"}</button>
+    {error && <p className="form-error" role="alert">{error}</p>}
+    <div className="history-list">{history.slice(0, 5).map((item) => <div key={item.revision}><strong>Revision {item.revision}</strong><span>{new Date(item.created_at).toLocaleString()}</span><span>Threshold {item.config.threshold}; area {item.config.min_area_px}–{item.config.max_area_px} px²; horizon {item.config.prediction_ms} ms</span></div>)}</div>
+  </section>;
+}
+
+function Tuning({ config, staged, setStaged, busy, onApply, onReset, onRollback }: {
   config: DetectorConfig | null;
   staged: DetectorConfig | null;
   setStaged: (config: DetectorConfig) => void;
   busy: boolean;
   onApply: () => void;
   onReset: () => void;
+  onRollback: (config: DetectorConfig) => void;
 }) {
   const dirty = JSON.stringify(config) !== JSON.stringify(staged);
   const validation = staged && configError(staged);
@@ -155,15 +225,73 @@ function Tuning({ config, staged, setStaged, busy, onApply, onReset }: {
           </>
         ) : <p className="empty-message">Configuration is unavailable while the backend is disconnected.</p>}
       </section>
+      <ConfigHistory config={config} onRollback={onRollback} />
       <section className="panel notice-panel"><h2>Physical calibration</h2><p>Camera intrinsics, depth registration, and axis limits require measured device profiles. Those settings are not editable from this simulator panel.</p></section>
     </>
   );
 }
 
-function Sessions({ sessions, connected, busy, onStart, onStop, onRefresh }: {
+function ReplayControls() {
+  const [replay, setReplay] = useState<ReplayStatus | null>(null);
+  const [seekDraft, setSeekDraft] = useState<number | null>(null);
+  const [speedDraft, setSpeedDraft] = useState<number | null>(null);
+  const [seeking, setSeeking] = useState(false);
+  const [speedEditing, setSpeedEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const refresh = () => void api.replayStatus().then((next) => {
+      if (!active) return;
+      setReplay(next);
+      if (!seeking) setSeekDraft(next.frame_index);
+      if (!speedEditing) setSpeedDraft(next.speed);
+      setError(null);
+    }).catch((failure: Error) => { if (active) setError(failure.message); });
+    refresh();
+    const timer = window.setInterval(refresh, 1000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [seeking, speedEditing]);
+
+  async function control(action: ReplayAction) {
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await api.replayControl(action);
+      setReplay(next);
+      setSeekDraft(next.frame_index);
+      setSpeedDraft(next.speed);
+      setSeeking(false);
+      setSpeedEditing(false);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Replay command failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const frameCount = replay?.frame_count ?? 0;
+  const current = seekDraft ?? replay?.frame_index ?? 0;
+  return (
+    <section className="panel replay-panel">
+      <div className="panel-heading"><h2>Replay transport</h2><span className="panel-note">Recorded source clock</span></div>
+      {replay ? <>
+        <div className="replay-topline"><strong>{replay.paused ? "Paused" : "Playing"}</strong><span className="mono">Frame {frameCount ? replay.frame_index + 1 : 0} / {frameCount}</span><span className="mono">{fixed(replay.source_time_s, 2)} s</span></div>
+        <label className="scrub-control"><span>Scrub to frame {frameCount ? current + 1 : 0}</span><input aria-label="Replay frame" type="range" min={0} max={Math.max(0, frameCount - 1)} value={Math.min(current, Math.max(0, frameCount - 1))} disabled={busy || frameCount < 2} onChange={(event) => { setSeekDraft(Number(event.target.value)); setSeeking(true); }} /></label>
+        <div className="replay-actions"><button className="primary-button" disabled={busy || frameCount === 0} onClick={() => void control({ action: replay.paused ? "play" : "pause" })}>{busy ? "Working…" : replay.paused ? "Play" : "Pause"}</button><button className="secondary-button" disabled={busy || !seeking || frameCount === 0} onClick={() => void control({ action: "seek", frame_index: current })}>Seek to frame</button><label>Speed <select aria-label="Replay speed" value={speedDraft ?? replay.speed} disabled={busy} onChange={(event) => { setSpeedDraft(Number(event.target.value)); setSpeedEditing(true); }}>{[0.25, 0.5, 1, 1.5, 2].map((speed) => <option key={speed} value={speed}>{speed}×</option>)}</select></label><button className="secondary-button" disabled={busy || !speedEditing} onClick={() => void control({ action: "speed", speed: speedDraft ?? replay.speed })}>Apply speed</button></div>
+      </> : <p className="empty-message">Waiting for replay status.</p>}
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <p className="replay-isolation">Replay cannot issue physical actuator or stock-toy commands.</p>
+    </section>
+  );
+}
+
+function Sessions({ sessions, connected, busy, mode, onStart, onStop, onRefresh }: {
   sessions: Session[];
   connected: boolean;
   busy: Task;
+  mode: Status["mode"] | null;
   onStart: () => void;
   onStop: () => void;
   onRefresh: () => void;
@@ -171,12 +299,13 @@ function Sessions({ sessions, connected, busy, onStart, onStop, onRefresh }: {
   const active = sessions.find((session) => session.ended_at == null);
   return (
     <>
-      <div className="section-title"><div><p className="eyebrow">Evidence</p><h1>Recording sessions</h1><p>Recorded simulation observations remain labeled as synthetic.</p></div><div className="button-row"><button className="secondary-button" onClick={onRefresh} disabled={!connected || busy !== null}>Refresh</button>{active ? <button className="primary-button" onClick={onStop} disabled={!connected || busy !== null}>{busy === "finish" ? "Stopping…" : "Stop recording"}</button> : <button className="primary-button" onClick={onStart} disabled={!connected || busy !== null}>{busy === "start" ? "Starting…" : "Start recording"}</button>}</div></div>
+      <div className="section-title"><div><p className="eyebrow">Evidence</p><h1>Recording sessions</h1><p>Recorded simulation observations remain labeled as synthetic.</p></div><div className="button-row"><button className="secondary-button" onClick={onRefresh} disabled={!connected || busy !== null}>Refresh</button>{mode !== "replay" && (active ? <button className="primary-button" onClick={onStop} disabled={!connected || busy !== null}>{busy === "finish" ? "Stopping…" : "Stop recording"}</button> : <button className="primary-button" onClick={onStart} disabled={!connected || busy !== null}>{busy === "start" ? "Starting…" : "Start recording"}</button>)}</div></div>
+      {mode === "replay" && <ReplayControls />}
       <section className="panel">
         <div className="panel-heading"><h2>Session history</h2><span className="panel-note">{sessions.length} sessions</span></div>
         {sessions.length ? <div className="table-scroll"><table><thead><tr><th>Session</th><th>Started</th><th>Status</th><th>Frames</th></tr></thead><tbody>{sessions.map((session) => <tr key={session.id}><td className="mono">{session.id}</td><td>{new Date(session.started_at).toLocaleString()}</td><td>{session.ended_at ? "Complete" : "Recording"}</td><td>{session.frame_count}</td></tr>)}</tbody></table></div> : <p className="empty-message">No sessions have been recorded yet.</p>}
       </section>
-      <section className="panel notice-panel"><h2>Replay</h2><p>Replay remains isolated from physical outputs. Open recorded sessions through the backend replay command once media capture and event indexing are available.</p></section>
+      {mode !== "replay" && <section className="panel notice-panel"><h2>Replay</h2><p>Replay remains isolated from physical outputs. Open a recorded session with the backend replay command to use the transport controls.</p></section>}
     </>
   );
 }
@@ -191,6 +320,8 @@ function Dataset({ sessions, connected, busy, onSave, setMessage }: {
   const [sessionId, setSessionId] = useState("");
   const [frames, setFrames] = useState<DatasetFrame[]>([]);
   const [summary, setSummary] = useState<ExperimentSummary | null>(null);
+  const [comparison, setComparison] = useState<BaselineComparison | null>(null);
+  const [comparing, setComparing] = useState(false);
   const [frameId, setFrameId] = useState<number | null>(null);
   const [visibility, setVisibility] = useState("unlabeled");
   const [box, setBox] = useState<[string, string, string, string]>(["", "", "", ""]);
@@ -201,6 +332,7 @@ function Dataset({ sessions, connected, busy, onSave, setMessage }: {
 
   useEffect(() => {
     if (!sessionId || !connected) return;
+    setComparison(null);
     let active = true;
     const refresh = () => {
       void api.frames(sessionId).then((nextFrames) => {
@@ -234,6 +366,19 @@ function Dataset({ sessions, connected, busy, onSave, setMessage }: {
     const [nextFrames, nextSummary] = await Promise.all([api.frames(sessionId), api.summary(sessionId)]);
     setFrames(nextFrames);
     setSummary(nextSummary);
+    setComparison(null);
+  }
+
+  async function compare() {
+    if (!sessionId) return;
+    setComparing(true);
+    try {
+      setComparison(await api.compare(sessionId));
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Baseline comparison failed.");
+    } finally {
+      setComparing(false);
+    }
   }
 
   return (
@@ -248,6 +393,11 @@ function Dataset({ sessions, connected, busy, onSave, setMessage }: {
         <section className="panel frame-review"><div className="panel-heading"><h2>Frame review</h2><span className="panel-note">{selected ? `Frame #${selected.frame_id}` : "Select a frame"}</span></div>{selected ? <><div className="review-image"><img key={`${sessionId}-${selected.frame_id}`} src={`/api/datasets/frame/${encodeURIComponent(sessionId)}/${selected.frame_id}/color`} alt={`Recorded frame ${selected.frame_id}`} /></div><p className="review-note">Detector suggestion: {selected.detected ? `${fixed(selected.detected.x_px)} × ${fixed(selected.detected.y_px)} px` : "No target"}. Review the image before saving a manual label.</p><div className="annotation-form"><label><span>Target visibility</span><select value={visibility} onChange={(event) => setVisibility(event.target.value)}><option value="unlabeled">Unlabeled</option><option value="visible">Visible target</option><option value="absent">No visible target</option></select></label>{visibility === "visible" && <div className="box-fields">{(["X", "Y", "Width", "Height"] as const).map((label, index) => <label key={label}><span>{label} (px)</span><input type="number" min={0} value={box[index]} onChange={(event) => setBox(box.map((part, partIndex) => partIndex === index ? event.target.value : part) as [string, string, string, string])} /></label>)}</div>}{visibility === "visible" && !boxValid && <p className="form-error">Enter a bounding box with nonnegative origin and positive width and height.</p>}<button className="primary-button" disabled={!canSave} onClick={() => void save()}>{busy === "label" ? "Saving…" : "Save manual label"}</button></div></> : <p className="empty-message">Select a captured frame to review its image and label.</p>}</section>
       </div>
       <section className="panel summary-panel"><div className="panel-heading"><h2>Held-out review summary</h2><span className="panel-note">Manually labeled frames only</span></div>{summary ? <div className="summary-grid"><Metric label="Labeled" value={String(summary.labeled_frames)} /><Metric label="Unlabeled" value={String(summary.unlabeled_frames)} /><Metric label="Visible targets" value={String(summary.positive_frames)} /><Metric label="Negative frames" value={String(summary.negative_frames)} /><Metric label="Detection recall" value={summary.detection_recall == null ? "Unavailable" : fixed(summary.detection_recall * 100)} unit="%" /><Metric label="False positive rate" value={summary.false_positive_rate == null ? "Unavailable" : fixed(summary.false_positive_rate * 100)} unit="%" /><Metric label="Median localization error" value={fixed(summary.median_localization_error_px)} unit="px" /></div> : <p className="empty-message">Select a recorded session for a labeled-frame summary.</p>}</section>
+      <section className="panel comparison-panel"><div className="panel-heading"><h2>Tracking baseline comparison</h2><span className="panel-note">Offline image-space evidence</span></div>
+        <p>Latest observation, filtered estimate, and bounded prediction are compared with manual future-position labels on the same recording. No physical contact result is inferred.</p>
+        <button className="secondary-button" disabled={!connected || !sessionId || comparing} onClick={() => void compare()}>{comparing ? "Comparing…" : "Compare baselines"}</button>
+        {comparison && <><p className="panel-note">{comparison.labeled_visible_frames} visible labels; horizon {comparison.prediction_horizon_ms} ms; label skew at most {comparison.maximum_label_skew_ms} ms.</p><div className="summary-grid">{(["latest", "filtered", "predicted"] as const).map((name) => <Metric key={name} label={`${name} median error (${comparison[name].count} samples)`} value={fixed(comparison[name].median_error_px)} unit="px" />)}</div></>}
+      </section>
     </>
   );
 }
@@ -258,7 +408,7 @@ function Diagnostics({ status }: { status: Status | null }) {
       <div className="section-title"><div><p className="eyebrow">System</p><h1>Diagnostics</h1><p>Readiness information comes from the running backend.</p></div></div>
       <div className="detail-grid">
         <section className="panel"><div className="panel-heading"><h2>Readiness blockers</h2></div>{status?.blockers.length ? <ul className="blocker-list">{status.blockers.map((blocker) => <li key={blocker}>{blocker}</li>)}</ul> : <p className="empty-message">{status ? "No blockers reported by this mode." : "Backend status is unavailable."}</p>}</section>
-        <section className="panel"><div className="panel-heading"><h2>Runtime</h2></div><dl className="data-list"><div><dt>Mode</dt><dd>{status?.mode ?? "Unavailable"}</dd></div><div><dt>Frame</dt><dd>{status?.frame_id ?? "Unavailable"}</dd></div><div><dt>Runtime clock</dt><dd>{status ? `${fixed(status.monotonic_ms / 1000)} s` : "Unavailable"}</dd></div><div><dt>Controller state</dt><dd>{status?.controller.state ?? "Unavailable"}</dd></div></dl></section>
+        <section className="panel"><div className="panel-heading"><h2>Runtime</h2></div><dl className="data-list"><div><dt>Mode</dt><dd>{status?.mode ?? "Unavailable"}</dd></div><div><dt>Frame</dt><dd>{status?.frame_id ?? "Unavailable"}</dd></div><div><dt>Runtime clock</dt><dd>{status ? `${fixed(status.monotonic_ms / 1000)} s` : "Unavailable"}</dd></div><div><dt>Controller state</dt><dd>{status?.controller.state ?? "Unavailable"}</dd></div><div><dt>Simulated protocol session</dt><dd>{status?.controller.protocol_session ?? "Unavailable"}</dd></div><div><dt>Rejected protocol frames</dt><dd>{status?.controller.protocol_rejected_frames ?? "Unavailable"}</dd></div></dl></section>
       </div>
     </>
   );
@@ -341,8 +491,8 @@ export function App() {
         <div className="content-wrap">
           {message && <div className="toast" role="status"><span>{message}</span><button aria-label="Dismiss message" onClick={() => setMessage(null)}>×</button></div>}
           {page === "live" && <Live status={status} connected={connected} busy={busy === "stop"} onStop={() => void perform("stop", api.stop, "Controller stopped and disarmed.")} />}
-          {page === "tuning" && <Tuning config={config} staged={staged} setStaged={setStaged} busy={busy === "apply"} onApply={() => void applyConfig()} onReset={() => setStaged(config)} />}
-          {page === "sessions" && <Sessions sessions={sessions} connected={connected} busy={busy} onStart={() => void perform("start", api.startSession, "Recording started.")} onStop={() => void perform("finish", api.stopSession, "Recording stopped.")} onRefresh={() => void api.sessions().then(setSessions).catch((error: Error) => setMessage(error.message))} />}
+          {page === "tuning" && <Tuning config={config} staged={staged} setStaged={setStaged} busy={busy === "apply"} onApply={() => void applyConfig()} onReset={() => setStaged(config)} onRollback={(restored) => { setConfig(restored); setStaged(restored); setMessage("Previous detector revision restored."); }} />}
+          {page === "sessions" && <Sessions sessions={sessions} connected={connected} busy={busy} mode={status?.mode ?? null} onStart={() => void perform("start", api.startSession, "Recording started.")} onStop={() => void perform("finish", api.stopSession, "Recording stopped.")} onRefresh={() => void api.sessions().then(setSessions).catch((error: Error) => setMessage(error.message))} />}
           {page === "dataset" && <Dataset sessions={sessions} connected={connected} busy={busy} onSave={(sessionId, frameId, visible, box) => perform("label", () => api.saveLabel(sessionId, frameId, visible, box), "Manual label saved.")} setMessage={setMessage} />}
           {page === "diagnostics" && <Diagnostics status={status} />}
         </div>
