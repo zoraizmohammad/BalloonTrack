@@ -6,7 +6,7 @@ The project targets the three-person ECE 655 team: Sulaiman Khydyr uulu, Ananya 
 
 The software profile added on 2026-11-21 uses one Pi host and one RGB/UVC camera, with a Logitech C270 identified by the supplied fabrication package. That camera identity, Pi OS/RAM, and negotiated modes remain unverified on connected hardware. The profile does not require SEN0581, BOX-3, ESP32, servo, depth calibration, or a laptop inference server. It never opens actuator outputs. It provides preview and diagnostics without model weights, but balloon recognition remains `MODEL_MISSING` until genuine balloon-trained weights and reviewed metadata are supplied. A fixed mount sees only its current field of view. Metric range is unavailable from a single arbitrary balloon image.
 
-The table below records older hardware integration gates for the legacy project concept. Those components are **inactive in the camera-only profile**; leaving the scaffold in the repository does not make them part of observation deployment. Mechanical dimensions in the untracked fabrication package were not changed by the software migration.
+The table below records older hardware integration gates for the legacy project concept. Those components are **inactive in the camera-only profile**; leaving the scaffold in the repository does not make them part of observation deployment. Mechanical dimensions in the separate fabrication archive were not changed by the software migration.
 
 | Item | Current status | Evidence required before physical use |
 | --- | --- | --- |

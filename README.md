@@ -4,6 +4,8 @@ BalloonTrack is an ECE 655 classroom project by Sulaiman Khydyr uulu, Ananya Agr
 
 An explicit **camera-only observation profile** now runs a USB/UVC RGB camera on the host without starting the simulated controller or any depth source. It serves the existing dashboard and can record color-only review sessions. A balloon-trained ONNX model and metadata must be supplied separately; without them the camera preview remains available and the detector reports `MODEL_MISSING`. No model weights or physical camera measurements are included. See [camera-only guide](docs/camera-only.md).
 
+`BalloonTrack_Sender_RevA/` is the supplied, unchanged fabrication archive. Its offline assembly viewer and historical BOX-3/SEN0581 wiring documents are not the live camera application or the active Pi camera profile. The archive's source, generated geometry, notices, and checksums are preserved as received.
+
 ![Running simulator dashboard](dashboard/screenshots/live-simulator.png)
 
 ## Run the simulator

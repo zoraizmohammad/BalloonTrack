@@ -1,0 +1,530 @@
+{
+  "structure_intersections": [],
+  "scope": "Selected nominal-pose solid intersections and sampled payload-to-horizontal-rotor clearance only. Not a complete interference, structural, cable, safety or physical fit validation.",
+  "intersections": [
+    {
+      "a": "Sender upper body PHOTO ESTIMATE",
+      "b": "Left cradle frame",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender upper body PHOTO ESTIMATE",
+      "b": "Right cradle frame",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender handle and battery frame PHOTO ESTIMATE",
+      "b": "Left cradle frame",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender handle and battery frame PHOTO ESTIMATE",
+      "b": "Right cradle frame",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender grip envelope",
+      "b": "Left cradle frame",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender grip envelope",
+      "b": "Right cradle frame",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender removable stock shown in photos",
+      "b": "Left cradle frame",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender removable stock shown in photos",
+      "b": "Right cradle frame",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender magazine PHOTO ESTIMATE",
+      "b": "Left cradle frame",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender magazine PHOTO ESTIMATE",
+      "b": "Right cradle frame",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender upper body PHOTO ESTIMATE",
+      "b": "Pitch support and bearing carrier",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender upper body PHOTO ESTIMATE",
+      "b": "Pitch support and bearing carrier",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender handle and battery frame PHOTO ESTIMATE",
+      "b": "Pitch support and bearing carrier",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender handle and battery frame PHOTO ESTIMATE",
+      "b": "Pitch support and bearing carrier",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender grip envelope",
+      "b": "Pitch support and bearing carrier",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender grip envelope",
+      "b": "Pitch support and bearing carrier",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender removable stock shown in photos",
+      "b": "Pitch support and bearing carrier",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender removable stock shown in photos",
+      "b": "Pitch support and bearing carrier",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender magazine PHOTO ESTIMATE",
+      "b": "Pitch support and bearing carrier",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender magazine PHOTO ESTIMATE",
+      "b": "Pitch support and bearing carrier",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender upper body PHOTO ESTIMATE",
+      "b": "608 bearing",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender upper body PHOTO ESTIMATE",
+      "b": "608 retainer",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender upper body PHOTO ESTIMATE",
+      "b": "608 bearing",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender upper body PHOTO ESTIMATE",
+      "b": "608 retainer",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender handle and battery frame PHOTO ESTIMATE",
+      "b": "608 bearing",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender handle and battery frame PHOTO ESTIMATE",
+      "b": "608 retainer",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender handle and battery frame PHOTO ESTIMATE",
+      "b": "608 bearing",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender handle and battery frame PHOTO ESTIMATE",
+      "b": "608 retainer",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender grip envelope",
+      "b": "608 bearing",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender grip envelope",
+      "b": "608 retainer",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender grip envelope",
+      "b": "608 bearing",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender grip envelope",
+      "b": "608 retainer",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender removable stock shown in photos",
+      "b": "608 bearing",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender removable stock shown in photos",
+      "b": "608 retainer",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender removable stock shown in photos",
+      "b": "608 bearing",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender removable stock shown in photos",
+      "b": "608 retainer",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender magazine PHOTO ESTIMATE",
+      "b": "608 bearing",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender magazine PHOTO ESTIMATE",
+      "b": "608 retainer",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender magazine PHOTO ESTIMATE",
+      "b": "608 bearing",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Sender magazine PHOTO ESTIMATE",
+      "b": "608 retainer",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Pitch servo body clamp",
+      "b": "Pitch support and bearing carrier",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Pitch servo body clamp",
+      "b": "Pitch support and bearing carrier",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Pitch servo keeper",
+      "b": "Pitch horn to shaft coupling",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Yaw servo keeper",
+      "b": "Yaw horn adapter",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Yaw rotor plate",
+      "b": "ESP32-S3-BOX-3 envelope NOT measured",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Yaw rotor plate",
+      "b": "ESP32 screen reference",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Yaw rotor plate",
+      "b": "Electronics deck",
+      "overlap_mm3": 0
+    },
+    {
+      "a": "Yaw rotor plate",
+      "b": "Raspberry Pi 5 board reference",
+      "overlap_mm3": 0
+    }
+  ],
+  "payload_vertical_sweep": [
+    {
+      "pitch_degrees": -20,
+      "minimum_payload_z_mm": 156.948,
+      "above_rotor_top_mm": 83.948
+    },
+    {
+      "pitch_degrees": -19,
+      "minimum_payload_z_mm": 154.556,
+      "above_rotor_top_mm": 81.556
+    },
+    {
+      "pitch_degrees": -18,
+      "minimum_payload_z_mm": 152.218,
+      "above_rotor_top_mm": 79.218
+    },
+    {
+      "pitch_degrees": -17,
+      "minimum_payload_z_mm": 149.934,
+      "above_rotor_top_mm": 76.934
+    },
+    {
+      "pitch_degrees": -16,
+      "minimum_payload_z_mm": 147.705,
+      "above_rotor_top_mm": 74.705
+    },
+    {
+      "pitch_degrees": -15,
+      "minimum_payload_z_mm": 145.532,
+      "above_rotor_top_mm": 72.532
+    },
+    {
+      "pitch_degrees": -14,
+      "minimum_payload_z_mm": 143.414,
+      "above_rotor_top_mm": 70.414
+    },
+    {
+      "pitch_degrees": -13,
+      "minimum_payload_z_mm": 141.354,
+      "above_rotor_top_mm": 68.354
+    },
+    {
+      "pitch_degrees": -12,
+      "minimum_payload_z_mm": 139.351,
+      "above_rotor_top_mm": 66.351
+    },
+    {
+      "pitch_degrees": -11,
+      "minimum_payload_z_mm": 137.406,
+      "above_rotor_top_mm": 64.406
+    },
+    {
+      "pitch_degrees": -10,
+      "minimum_payload_z_mm": 135.519,
+      "above_rotor_top_mm": 62.519
+    },
+    {
+      "pitch_degrees": -9,
+      "minimum_payload_z_mm": 133.692,
+      "above_rotor_top_mm": 60.692
+    },
+    {
+      "pitch_degrees": -8,
+      "minimum_payload_z_mm": 131.925,
+      "above_rotor_top_mm": 58.925
+    },
+    {
+      "pitch_degrees": -7,
+      "minimum_payload_z_mm": 130.218,
+      "above_rotor_top_mm": 57.218
+    },
+    {
+      "pitch_degrees": -6,
+      "minimum_payload_z_mm": 128.572,
+      "above_rotor_top_mm": 55.572
+    },
+    {
+      "pitch_degrees": -5,
+      "minimum_payload_z_mm": 126.987,
+      "above_rotor_top_mm": 53.987
+    },
+    {
+      "pitch_degrees": -4,
+      "minimum_payload_z_mm": 125.464,
+      "above_rotor_top_mm": 52.464
+    },
+    {
+      "pitch_degrees": -3,
+      "minimum_payload_z_mm": 124.004,
+      "above_rotor_top_mm": 51.004
+    },
+    {
+      "pitch_degrees": -2,
+      "minimum_payload_z_mm": 122.606,
+      "above_rotor_top_mm": 49.606
+    },
+    {
+      "pitch_degrees": -1,
+      "minimum_payload_z_mm": 121.271,
+      "above_rotor_top_mm": 48.271
+    },
+    {
+      "pitch_degrees": 0,
+      "minimum_payload_z_mm": 120.0,
+      "above_rotor_top_mm": 47.0
+    },
+    {
+      "pitch_degrees": 1,
+      "minimum_payload_z_mm": 118.793,
+      "above_rotor_top_mm": 45.793
+    },
+    {
+      "pitch_degrees": 2,
+      "minimum_payload_z_mm": 117.65,
+      "above_rotor_top_mm": 44.65
+    },
+    {
+      "pitch_degrees": 3,
+      "minimum_payload_z_mm": 116.572,
+      "above_rotor_top_mm": 43.572
+    },
+    {
+      "pitch_degrees": 4,
+      "minimum_payload_z_mm": 115.559,
+      "above_rotor_top_mm": 42.559
+    },
+    {
+      "pitch_degrees": 5,
+      "minimum_payload_z_mm": 114.611,
+      "above_rotor_top_mm": 41.611
+    },
+    {
+      "pitch_degrees": 6,
+      "minimum_payload_z_mm": 113.729,
+      "above_rotor_top_mm": 40.729
+    },
+    {
+      "pitch_degrees": 7,
+      "minimum_payload_z_mm": 112.913,
+      "above_rotor_top_mm": 39.913
+    },
+    {
+      "pitch_degrees": 8,
+      "minimum_payload_z_mm": 112.162,
+      "above_rotor_top_mm": 39.162
+    },
+    {
+      "pitch_degrees": 9,
+      "minimum_payload_z_mm": 111.46,
+      "above_rotor_top_mm": 38.46
+    },
+    {
+      "pitch_degrees": 10,
+      "minimum_payload_z_mm": 110.172,
+      "above_rotor_top_mm": 37.172
+    },
+    {
+      "pitch_degrees": 11,
+      "minimum_payload_z_mm": 108.95,
+      "above_rotor_top_mm": 35.95
+    },
+    {
+      "pitch_degrees": 12,
+      "minimum_payload_z_mm": 107.796,
+      "above_rotor_top_mm": 34.796
+    },
+    {
+      "pitch_degrees": 13,
+      "minimum_payload_z_mm": 106.709,
+      "above_rotor_top_mm": 33.709
+    },
+    {
+      "pitch_degrees": 14,
+      "minimum_payload_z_mm": 105.69,
+      "above_rotor_top_mm": 32.69
+    },
+    {
+      "pitch_degrees": 15,
+      "minimum_payload_z_mm": 104.74,
+      "above_rotor_top_mm": 31.74
+    },
+    {
+      "pitch_degrees": 16,
+      "minimum_payload_z_mm": 103.858,
+      "above_rotor_top_mm": 30.858
+    },
+    {
+      "pitch_degrees": 17,
+      "minimum_payload_z_mm": 103.045,
+      "above_rotor_top_mm": 30.045
+    },
+    {
+      "pitch_degrees": 18,
+      "minimum_payload_z_mm": 102.302,
+      "above_rotor_top_mm": 29.302
+    },
+    {
+      "pitch_degrees": 19,
+      "minimum_payload_z_mm": 101.627,
+      "above_rotor_top_mm": 28.627
+    },
+    {
+      "pitch_degrees": 20,
+      "minimum_payload_z_mm": 101.023,
+      "above_rotor_top_mm": 28.023
+    },
+    {
+      "pitch_degrees": 21,
+      "minimum_payload_z_mm": 100.487,
+      "above_rotor_top_mm": 27.487
+    },
+    {
+      "pitch_degrees": 22,
+      "minimum_payload_z_mm": 100.022,
+      "above_rotor_top_mm": 27.022
+    },
+    {
+      "pitch_degrees": 23,
+      "minimum_payload_z_mm": 99.627,
+      "above_rotor_top_mm": 26.627
+    },
+    {
+      "pitch_degrees": 24,
+      "minimum_payload_z_mm": 99.302,
+      "above_rotor_top_mm": 26.302
+    },
+    {
+      "pitch_degrees": 25,
+      "minimum_payload_z_mm": 99.048,
+      "above_rotor_top_mm": 26.048
+    },
+    {
+      "pitch_degrees": 26,
+      "minimum_payload_z_mm": 98.864,
+      "above_rotor_top_mm": 25.864
+    },
+    {
+      "pitch_degrees": 27,
+      "minimum_payload_z_mm": 98.75,
+      "above_rotor_top_mm": 25.75
+    },
+    {
+      "pitch_degrees": 28,
+      "minimum_payload_z_mm": 98.706,
+      "above_rotor_top_mm": 25.706
+    },
+    {
+      "pitch_degrees": 29,
+      "minimum_payload_z_mm": 98.733,
+      "above_rotor_top_mm": 25.733
+    },
+    {
+      "pitch_degrees": 30,
+      "minimum_payload_z_mm": 98.831,
+      "above_rotor_top_mm": 25.831
+    },
+    {
+      "pitch_degrees": 31,
+      "minimum_payload_z_mm": 98.999,
+      "above_rotor_top_mm": 25.999
+    },
+    {
+      "pitch_degrees": 32,
+      "minimum_payload_z_mm": 99.237,
+      "above_rotor_top_mm": 26.237
+    },
+    {
+      "pitch_degrees": 33,
+      "minimum_payload_z_mm": 99.546,
+      "above_rotor_top_mm": 26.546
+    },
+    {
+      "pitch_degrees": 34,
+      "minimum_payload_z_mm": 99.924,
+      "above_rotor_top_mm": 26.924
+    },
+    {
+      "pitch_degrees": 35,
+      "minimum_payload_z_mm": 100.373,
+      "above_rotor_top_mm": 27.373
+    }
+  ],
+  "minimum_clearance_to_rotor_top_mm": 25.706,
+  "physical_validation": false
+}

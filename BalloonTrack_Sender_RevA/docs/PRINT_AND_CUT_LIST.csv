@@ -1,0 +1,22 @@
+ID,Quantity,Material,X mm,Y mm,Z mm,Watertight,Notes
+P01_servo_body_clamp,2,PETG,76.0,58.0,45.01,True,Fit coupon first. Four M4 through-bolts retain the keeper and mount. Body pocket allows 0.35 mm per side. Do not overtighten onto case.
+P02_servo_keeper,2,PETG,76.0,58.0,5.04,True,Clearance around supplied metal output horn; confirm horn and case projection.
+P03_yaw_bearing_riser,4,PETG,18.01,18.01,51.01,True,Height is bearing-stack dependent; use measured bearing thickness and supplied horn. Default 51 mm; 6 mm horn spacing and 10 mm bearing stack assumed.
+P04_yaw_horn_adapter,1,PETG,92.04,92.05,6.07,True,Slotted prototype requires matching 25T metal horn. Use >=2 opposed bolts; transfer actual pattern if not aligned. Never print a spline.
+P05_tower_head,2,PETG,102.0,112.0,108.0,True,For 2020 uprights with verified M4 T-nuts. 608 bearing pocket 22.2 mm. Same part on both sides. Socket/retainer coupon required.
+P06_bearing_retainer,2,PETG,42.0,44.0,3.01,True,Four M3 bolts retain outer race only. Clearance bore must not rub rotating 8mm shaft/collar.
+P07_cradle_side_left,1,PETG,200.0,195.0,20.01,True,"Inward hub and open-bottom geometry; 8 mm shaft clamping bolt M4. Straps and foam establish fit, not shell screws."
+P08_cradle_side_right,1,PETG,200.0,195.0,20.01,True,Mirror of left side. Do not force fit 8mm shaft; ream to measured slip fit.
+P09_cradle_floor,1,PETG,130.0,84.0,20.01,True,130 x 84 mm floor; cut EVA packing to support battery-frame underside. Stock battery removal requires lifting blaster out of cradle.
+P10_pitch_horn_shaft_coupler,1,PETG,50.02,50.03,24.03,True,8mm smooth shaft split clamp and slotted 25T METAL horn flange. Horn fastener pattern remains a mandatory fit check. M3x25 pinch bolt.
+P11_base_foot,4,PETG,26.0,26.0,12.0,True,Rubber pad underneath; clamp base to bench. Not a substitute for table clamps.
+P12_fixed_sensor_bridge,1,PETG,150.0,70.0,74.5,True,"Clip C270 to fence using its stock hinge. SEN0581 tray is an edge cradle; retain without blocking lens, LCD or USB. Field-align only after both fixtures are tight."
+P13_sensor_post_socket,1,PETG,100.0,70.0,40.0,True,Accepts 2020 post. M4 through-bolt/slot-nut fixation; do not rely on a friction snap.
+P14_electronics_deck,1,PETG,200.0,150.0,11.01,True,"Pi uses M2.5, not M3. BOX-3 and bus adapter mount with straps. Actual BOX-3 dock and adapter envelope must be checked."
+P15_optional_control_carriage,2,PETG,68.0,48.0,50.0,True,Unloaded fit-check fixture only. Requires TWO additional positional actuators and verified release/return geometry. Not an approved firing linkage.
+P16_optional_padded_finger,2,PETG,68.01,15.0,16.01,True,"Add soft cap. Verify throw, force and spring-return on physical controls unloaded. This part does not establish single-shot/fail-safe operation."
+P17_tower_socket,2,PETG,66.0,48.0,40.0,True,"For 2020 vertical supports, use M4 compatible T-nuts/through-bolt. Clamp to laser rotor with four M4 bolts per socket."
+T01_holes_and_bearing_coupon,1,PETG,145.0,65.0,5.02,True,Hole order in docs/PRINTING.md. No automatic shrink scaling.
+T02_servo_case_coupon,1,PETG,53.23,32.73,8.0,True,Test on your physical STS3215 before printing P01 and P02.
+L01_base_520x400_6mm,1,6 mm cast PMMA or plywood,520.02,400.02,6.02,True,Laser-cut or CNC. Clamp to bench. 6mm acrylic needs review for load/stability. Do not laser-cut PVC or unknown plastic.
+L02_yaw_rotor_6mm,1,6 mm cast PMMA or plywood,240.18,264.01,6.18,True,240mm disc with 76x54mm tower lobes. Overall Y 264mm. Required bearing and horn stack fit check before cutting.

@@ -26,7 +26,7 @@ python3 -c 'import cv2, numpy; print(cv2.__version__, numpy.__version__)' 2>/dev
 
 Review the output for Python compatibility (`>=3.11,<3.14`), the C270 identity, available capture modes, existing virtual environments, and free space. The repository lockfile was generated on Windows Python 3.11 and **has not been resolved on ARM**. If its wheels are supported on the inspected Pi, create a new release directory and venv, install the pinned lock inside that venv, and run `pip check`. If ARM wheels are unavailable, use Raspberry Pi OS packages such as `python3-opencv` only after checking their installed NumPy/OpenCV versions against this application; `--system-site-packages` can expose apt packages to the venv. Do not use `sudo pip`, `--break-system-packages`, or an OS upgrade as a shortcut. The exact package branch remains pending Pi inspection.
 
-Keep the previous release and data directory intact. A Git bundle carries the reviewed, committed source without the untracked instruction or fabrication folders. Build `dashboard/dist` on the development machine and copy it separately because built assets are ignored by Git. From this Windows repository, after checking `git status` and the intended commit:
+Keep the previous release and data directory intact. A Git bundle carries the reviewed, committed source and the separate historical fabrication archive, but excludes the untracked instruction folder. The camera application does not read the fabrication archive. Build `dashboard/dist` on the development machine and copy it separately because built assets are ignored by Git. From this Windows repository, after checking `git status` and the intended commit:
 
 ```powershell
 $releaseCommit = (git rev-parse --short HEAD).Trim()

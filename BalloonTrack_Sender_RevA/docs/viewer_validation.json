@@ -1,0 +1,15 @@
+{
+  "parts": 85,
+  "triangles": 76916,
+  "units": "mm",
+  "physicalValidation": false,
+  "browser_errors": [],
+  "additional_checks": [
+    "yaw/pitch extrema",
+    "part selection",
+    "isolate toggle",
+    "optional layer toggle",
+    "parts/dimensions tabs"
+  ],
+  "browser_errors_after_additional_checks": []
+}

@@ -1,0 +1,10 @@
+{
+  "warnings": [],
+  "part_count": 21,
+  "all_watertight": true,
+  "all_single_component": true,
+  "assembly_instances": 85,
+  "physical_fit_validated": false,
+  "load_validated": false,
+  "wiring_pinout_validated": false
+}

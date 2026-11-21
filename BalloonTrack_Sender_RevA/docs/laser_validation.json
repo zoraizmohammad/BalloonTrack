@@ -1,0 +1,20 @@
+[
+  {
+    "file": "L01_base_520x400_6mm_CUT_ONLY.svg",
+    "width_mm": 520.0,
+    "height_mm": 400.0,
+    "closed_contours": 25,
+    "sample_chord_tolerance_mm": 0.035,
+    "svg_parsed": true,
+    "kerf_compensation_mm": 0
+  },
+  {
+    "file": "L02_yaw_rotor_6mm_CUT_ONLY.svg",
+    "width_mm": 240.0,
+    "height_mm": 264.0,
+    "closed_contours": 18,
+    "sample_chord_tolerance_mm": 0.035,
+    "svg_parsed": true,
+    "kerf_compensation_mm": 0
+  }
+]
