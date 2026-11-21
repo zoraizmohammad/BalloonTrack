@@ -6,16 +6,17 @@ from pathlib import Path
 import uvicorn
 
 from balloontrack.api import create_app
-from balloontrack.config import load_simulation_settings
-from balloontrack.runtime import Runtime
+from balloontrack.config import load_observation_settings, load_simulation_settings
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="BalloonTrack host")
-    parser.add_argument("mode", nargs="?", choices=("demo", "replay", "hardware"), default="demo")
+    parser.add_argument(
+        "mode", nargs="?", choices=("demo", "replay", "camera", "hardware"), default="demo"
+    )
     parser.add_argument("session_id", nargs="?")
     parser.add_argument("--data-dir", type=Path)
-    parser.add_argument("--config", type=Path, default=Path("config/simulation.json"))
+    parser.add_argument("--config", type=Path)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args()
@@ -27,7 +28,9 @@ def main() -> None:
         parser.error("replay requires a session ID")
     mode = "simulation" if args.mode == "demo" else args.mode
     if mode == "simulation":
-        settings = load_simulation_settings(args.config)
+        from balloontrack.runtime import Runtime
+
+        settings = load_simulation_settings(args.config or Path("config/simulation.json"))
         runtime = Runtime(
             mode=mode,
             data_dir=args.data_dir or settings.data_dir,
@@ -36,11 +39,25 @@ def main() -> None:
             height_px=settings.height_px,
             frame_rate_hz=settings.frame_rate_hz,
         )
+        app = create_app(runtime)
+    elif mode == "camera":
+        from balloontrack.observation import ObservationRuntime
+
+        camera_settings = load_observation_settings(
+            args.config or Path("config/camera.example.json")
+        )
+        if args.data_dir is not None:
+            camera_settings = camera_settings.model_copy(update={"data_dir": args.data_dir})
+        camera_runtime = ObservationRuntime(camera_settings)
+        app = create_app(camera_runtime)
     else:
+        from balloontrack.runtime import Runtime
+
         runtime = Runtime(
             mode=mode, data_dir=args.data_dir or Path("data"), replay_id=args.session_id
         )
-    uvicorn.run(create_app(runtime), host=args.host, port=args.port, reload=False, workers=1)
+        app = create_app(runtime)
+    uvicorn.run(app, host=args.host, port=args.port, reload=False, workers=1)
 
 
 if __name__ == "__main__":

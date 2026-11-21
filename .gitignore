@@ -10,3 +10,4 @@ dashboard/test-results/
 data/
 *.db
 .env
+config/*.local.json

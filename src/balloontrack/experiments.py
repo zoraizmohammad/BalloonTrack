@@ -22,6 +22,8 @@ def _error_summary(errors: list[float]) -> dict:
 def compare_image_space_baselines(
     store: SessionStore, session_id: str, config: DetectorConfig, max_label_skew_s: float = 0.05
 ) -> dict:
+    if store.session_mode(session_id) == "camera":
+        raise ValueError("simulation detector comparison is unavailable for camera-only recordings")
     frames = store.list_frames(session_id)
     if max_label_skew_s <= 0:
         raise ValueError("label skew bound must be positive")

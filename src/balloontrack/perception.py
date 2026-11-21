@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
+import json
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -13,6 +16,8 @@ class Detection:
     x_px: float
     y_px: float
     area_px: float
+    box_xywh: tuple[float, float, float, float] | None = None
+    score: float | None = None
 
 
 @dataclass(frozen=True)
@@ -51,3 +56,114 @@ def detect_dark_balloon(frame_bgr: np.ndarray, config: DetectorConfig) -> Detect
     if len(candidates) > 1:
         rejected.extend(["smaller candidate"] * (len(candidates) - 1))
     return DetectionResult(selected, mask, tuple(rejected))
+
+
+class BalloonModel:
+    """OpenCV DNN adapter for an exported YOLOv8/11 ONNX xywh output."""
+
+    def __init__(self, weights: Path, metadata: Path) -> None:
+        details = json.loads(metadata.read_text(encoding="utf-8"))
+        names = details.get("class_names")
+        if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+            raise ValueError("model metadata must contain class_names")
+        matches = [index for index, name in enumerate(names) if name.strip().lower() == "balloon"]
+        if len(matches) != 1:
+            raise ValueError("model metadata must contain exactly one balloon class")
+        if (
+            details.get("format") != "yolov8_onnx_xywh"
+            or not isinstance(details.get("license"), str)
+            or not details["license"].strip()
+            or not isinstance(details.get("source"), str)
+            or not details["source"].strip()
+        ):
+            raise ValueError("model metadata needs yolov8_onnx_xywh format, license and source")
+        size = details.get("input_size_px")
+        if not isinstance(size, int) or not 160 <= size <= 1280 or size % 32:
+            raise ValueError("model input_size_px must be a multiple of 32 from 160 to 1280")
+        self.class_names = names
+        self.balloon_index = matches[0]
+        self.input_size_px = size
+        self.license = details["license"]
+        self.source = details["source"]
+        with weights.open("rb") as stream:
+            self.weights_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
+        self.net = cv2.dnn.readNetFromONNX(str(weights))
+
+    def detect(self, image_bgr: np.ndarray, config: DetectorConfig) -> list[Detection]:
+        height, width = image_bgr.shape[:2]
+        roi_x, roi_y, roi_width, roi_height = 0, 0, width, height
+        if config.roi is not None:
+            x, y, w, h = config.roi
+            roi_x, roi_y = int(x * width), int(y * height)
+            roi_width, roi_height = max(1, int(w * width)), max(1, int(h * height))
+            roi_width = min(roi_width, width - roi_x)
+            roi_height = min(roi_height, height - roi_y)
+        crop = image_bgr[roi_y : roi_y + roi_height, roi_x : roi_x + roi_width]
+        scale = min(self.input_size_px / roi_width, self.input_size_px / roi_height)
+        resized_width, resized_height = round(roi_width * scale), round(roi_height * scale)
+        resized = cv2.resize(crop, (resized_width, resized_height))
+        left = (self.input_size_px - resized_width) // 2
+        top = (self.input_size_px - resized_height) // 2
+        canvas = np.full((self.input_size_px, self.input_size_px, 3), 114, np.uint8)
+        canvas[top : top + resized_height, left : left + resized_width] = resized
+        blob = cv2.dnn.blobFromImage(
+            canvas, 1 / 255, (self.input_size_px,) * 2, swapRB=True, crop=False
+        )
+        self.net.setInput(blob)
+        output = np.asarray(self.net.forward())
+        if output.ndim != 3 or output.shape[0] != 1:
+            raise ValueError("unsupported model output shape")
+        expected = 4 + len(self.class_names)
+        rows = output[0].T if output.shape[1] == expected else output[0]
+        if rows.ndim != 2 or rows.shape[1] != expected:
+            raise ValueError("model output does not match class metadata")
+        proposals: list[Detection] = []
+        for row in rows:
+            score = float(row[4 + self.balloon_index])
+            if not np.isfinite(score) or score < config.score_threshold:
+                continue
+            center_x, center_y, box_width, box_height = map(float, row[:4])
+            if (
+                not all(np.isfinite(value) for value in (center_x, center_y, box_width, box_height))
+                or box_width <= 0
+                or box_height <= 0
+            ):
+                continue
+            x1 = max(float(roi_x), (center_x - box_width / 2 - left) / scale + roi_x)
+            y1 = max(float(roi_y), (center_y - box_height / 2 - top) / scale + roi_y)
+            x2 = min(float(roi_x + roi_width), (center_x + box_width / 2 - left) / scale + roi_x)
+            y2 = min(float(roi_y + roi_height), (center_y + box_height / 2 - top) / scale + roi_y)
+            if x2 - x1 < config.min_visual_size_px or y2 - y1 < config.min_visual_size_px:
+                continue
+            proposals.append(
+                Detection(
+                    (x1 + x2) / 2,
+                    (y1 + y2) / 2,
+                    (x2 - x1) * (y2 - y1),
+                    (x1, y1, x2 - x1, y2 - y1),
+                    score,
+                )
+            )
+        accepted: list[Detection] = []
+        for item in sorted(proposals, key=lambda proposal: proposal.score or 0, reverse=True):
+            if all(
+                _intersection_over_union(item.box_xywh, chosen.box_xywh) < 0.5
+                for chosen in accepted
+            ):
+                accepted.append(item)
+        return accepted
+
+
+def _intersection_over_union(
+    first: tuple[float, float, float, float] | None,
+    second: tuple[float, float, float, float] | None,
+) -> float:
+    if first is None or second is None:
+        return 0.0
+    ax, ay, aw, ah = first
+    bx, by, bw, bh = second
+    overlap = max(0.0, min(ax + aw, bx + bw) - max(ax, bx)) * max(
+        0.0, min(ay + ah, by + bh) - max(ay, by)
+    )
+    union = aw * ah + bw * bh - overlap
+    return overlap / union if union > 0 else 0.0

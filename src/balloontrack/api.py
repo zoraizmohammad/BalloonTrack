@@ -3,7 +3,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from pathlib import Path
 import time
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, Response, StreamingResponse
@@ -14,7 +14,10 @@ from balloontrack.config import DetectorConfig
 from balloontrack.calibration import CalibrationProfile
 from balloontrack.evaluation import summarize_labeled_frames
 from balloontrack.experiments import compare_image_space_baselines
-from balloontrack.runtime import Runtime
+
+if TYPE_CHECKING:
+    from balloontrack.runtime import Runtime
+    from balloontrack.observation import ObservationRuntime
 
 
 class FrameLabel(BaseModel):
@@ -40,8 +43,12 @@ class SimulatedButtonCommand(BaseModel):
     pressed: bool
 
 
-def create_app(runtime: Runtime | None = None) -> FastAPI:
-    owned_runtime = runtime or Runtime()
+def create_app(runtime: Runtime | ObservationRuntime | None = None) -> FastAPI:
+    if runtime is None:
+        from balloontrack.runtime import Runtime
+
+        runtime = Runtime()
+    owned_runtime = runtime
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -223,6 +230,8 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
     def preview(kind: str) -> StreamingResponse:
         if kind not in ("color", "depth"):
             raise HTTPException(status_code=404, detail="unknown preview")
+        if owned_runtime.mode == "camera" and kind == "depth":
+            raise HTTPException(status_code=404, detail="depth is unavailable in camera mode")
 
         def frames():
             last_frame = None

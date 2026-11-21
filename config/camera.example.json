@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "mode": "camera",
+  "camera_device": "auto",
+  "width_px": 640,
+  "height_px": 480,
+  "frame_rate_hz": 15,
+  "camera_properties": {},
+  "camera_reopen_s": 1,
+  "freshness_ms": 1000,
+  "model_path": null,
+  "model_metadata_path": null,
+  "data_dir": "data"
+}

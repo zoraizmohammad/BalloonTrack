@@ -56,6 +56,14 @@ class Runtime:
             )
         self.mode = mode
         self.store = SessionStore(data_dir)
+        if (
+            mode == "replay"
+            and replay_id is not None
+            and self.store.session_mode(replay_id) == "camera"
+        ):
+            raise ValueError(
+                "camera-only recordings are available for dataset review; model replay is not implemented"
+            )
         self.calibrations = CalibrationStore(data_dir)
         self.config_store = ConfigStore(data_dir)
         if frame_rate_hz <= 0 or frame_rate_hz > 30:

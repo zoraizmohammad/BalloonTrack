@@ -10,11 +10,19 @@ from collections.abc import Iterator
 import csv
 from io import StringIO
 from statistics import median
+from dataclasses import dataclass
 
 import cv2
 import numpy as np
 
 from balloontrack.simulation import SimulatedFrame
+
+
+@dataclass(frozen=True)
+class RecordedColorFrame:
+    color_bgr: np.ndarray
+    frame_id: int
+    time_s: float
 
 
 class SessionStore:
@@ -84,6 +92,16 @@ class SessionStore:
             ).fetchall()
         return [dict(zip(self.SESSION_KEYS, row)) for row in rows]
 
+    def session_mode(self, session_id: str) -> str:
+        self._validate_session_id(session_id)
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT mode FROM sessions WHERE id=?", (session_id,)
+            ).fetchone()
+        if row is None:
+            raise ValueError("unknown session")
+        return str(row[0])
+
     def start(
         self,
         mode: str,
@@ -97,14 +115,16 @@ class SessionStore:
                 raise ValueError("a session is already recording")
             session_id = uuid.uuid4().hex
             started_at = datetime.now(timezone.utc).isoformat()
+            schema_version = 3 if mode == "camera" else 2
             (self.root / session_id).mkdir()
             with self._connect() as connection:
                 connection.execute(
-                    "INSERT INTO sessions (id, started_at, mode, schema_version, config_hash, calibration_profile_id, calibration_hash, code_commit) VALUES (?, ?, ?, 2, ?, ?, ?, ?)",
+                    "INSERT INTO sessions (id, started_at, mode, schema_version, config_hash, calibration_profile_id, calibration_hash, code_commit) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         session_id,
                         started_at,
                         mode,
+                        schema_version,
                         config_hash,
                         calibration_profile_id,
                         calibration_hash,
@@ -118,7 +138,7 @@ class SessionStore:
             "ended_at": None,
             "frame_count": 0,
             "mode": mode,
-            "schema_version": 2,
+            "schema_version": schema_version,
             "dropped_frames": 0,
             "config_hash": config_hash,
             "calibration_profile_id": calibration_profile_id,
@@ -144,7 +164,9 @@ class SessionStore:
             self.active_id = None
         return dict(zip(self.SESSION_KEYS, row))
 
-    def append(self, frame: SimulatedFrame, receipt_ns: int, target: dict | None) -> None:
+    def append(
+        self, frame: SimulatedFrame | RecordedColorFrame, receipt_ns: int, target: dict | None
+    ) -> None:
         with self.lock:
             session_id = self.active_id
             if session_id is None:
@@ -166,7 +188,10 @@ class SessionStore:
                 depth_file = directory / f"{filename}.npz"
                 encoded = cv2.imencode(".jpg", frame.color_bgr, [cv2.IMWRITE_JPEG_QUALITY, 75])[1]
                 color_file.write_bytes(encoded.tobytes())
-                np.savez_compressed(depth_file, depth_m=frame.depth_m, valid=frame.depth_valid)
+                depth_name = ""
+                if isinstance(frame, SimulatedFrame):
+                    np.savez_compressed(depth_file, depth_m=frame.depth_m, valid=frame.depth_valid)
+                    depth_name = depth_file.name
                 connection.execute(
                     "INSERT INTO frames VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (
@@ -176,7 +201,7 @@ class SessionStore:
                         receipt_ns,
                         json.dumps(target) if target else None,
                         color_file.name,
-                        depth_file.name,
+                        depth_name,
                     ),
                 )
                 connection.execute(
@@ -214,15 +239,13 @@ class SessionStore:
         )
         if color is None:
             raise ValueError("recorded color frame is unreadable")
-        with np.load(directory / depth_name) as depth:
-            return SimulatedFrame(
-                color,
-                depth["depth_m"],
-                depth["valid"],
-                frame_id,
-                time_s,
-                (float("nan"), float("nan")),
-            )
+        if depth_name:
+            with np.load(directory / depth_name) as depth:
+                depth_m, valid = depth["depth_m"], depth["valid"]
+        else:
+            depth_m = np.empty((0, 0), np.float32)
+            valid = np.empty((0, 0), bool)
+        return SimulatedFrame(color, depth_m, valid, frame_id, time_s, (float("nan"), float("nan")))
 
     @staticmethod
     def _validate_session_id(session_id: str) -> None:

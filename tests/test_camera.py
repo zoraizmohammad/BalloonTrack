@@ -38,7 +38,7 @@ class FakeCapture:
 
 def test_uvc_reports_negotiated_settings_and_receipt_time(monkeypatch) -> None:
     captured = FakeCapture(2)
-    monkeypatch.setattr(cv2, "VideoCapture", lambda source: captured)
+    monkeypatch.setattr(cv2, "VideoCapture", lambda source, backend: captured)
     source = UVCCameraSource(2)
     settings = source.open()
     assert settings.width_px == 640 and settings.height_px == 480
