@@ -16,3 +16,14 @@ The local Windows environment was inspected after this document was drafted. `C:
 | [OpenCV calib3d](https://docs.opencv.org/4.13.0/d9/d0c/group__calib3d.html) | OpenCV 4.13.0 online reference | Pinhole projection depends on camera intrinsics and transforms; separate color/depth devices need measured registration. |
 
 The DFRobot related-code RAR linked from the reference page could not be fetched by the documentation browser. Before enabling a real SEN0581 decoder, inspect that example, record a genuine raw capture from the exact firmware/output mode, verify the packet fields and quantization, and test split, malformed, and valid packets. A synthetic fixture alone cannot establish the manufacturer's protocol.
+
+## Camera-only references checked 2026-11-21
+
+| Source | Adopted evidence and limit |
+| --- | --- |
+| [Raspberry Pi remote access](https://www.raspberrypi.com/documentation/computers/remote-access.html) | SSH is the headless terminal route and must be enabled; no SSH connection to `balloon.local` was established during this patch. |
+| [Raspberry Pi OS Python guidance](https://www.raspberrypi.com/documentation/computers/os.html) | Use a virtual environment for pip packages; `--system-site-packages` can expose apt-installed packages. Pi OS and architecture still require direct inspection before choosing packages. |
+| [Raspberry Pi camera software](https://www.raspberrypi.com/documentation/accessories/camera-software.html) | Its libcamera tools document camera modules, not a requirement to use Picamera2 for a UVC C270. |
+| [OpenCV video I/O properties](https://docs.opencv.org/4.x/d4/d15/group__videoio__flags__base.html) | V4L2 is a Linux backend; width, height, FPS, and properties are backend-dependent. Requests and readback are reported separately. |
+| [Ultralytics COCO class list](https://github.com/ultralytics/ultralytics/blob/main/ultralytics/cfg/datasets/coco.yaml) | COCO lists sports ball and kite, but no balloon class. Generic COCO weights are not a balloon detector. |
+| [Ultralytics ONNX export](https://docs.ultralytics.com/integrations/onnx) | Raw detection ONNX output can use `(1, 4 + classes, proposals)` when exported without graph NMS. The adapter supports that explicit contract; actual supplied weights still need validation. |

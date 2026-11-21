@@ -2,6 +2,8 @@
 
 BalloonTrack is an ECE 655 classroom project by Sulaiman Khydyr uulu, Ananya Agrawal, and Mohammad Zoraiz. This repository currently runs a seeded black-balloon simulation with a live browser dashboard, OpenCV detection and Kalman tracking, an independent simulated depth view, bounded recording and replay, manual dataset labels, offline threshold search, and calibration/protocol tools. Virtual motion passes through a framed in-memory controller link with sequence, lease, timeout, reconnect, and disarm checks. The ESP32 firmware scaffold contains the matching frame codec and a software safety core. **No physical actuator or stock-toy output is implemented or enabled.**
 
+An explicit **camera-only observation profile** now runs a USB/UVC RGB camera on the host without starting the simulated controller or any depth source. It serves the existing dashboard and can record color-only review sessions. A balloon-trained ONNX model and metadata must be supplied separately; without them the camera preview remains available and the detector reports `MODEL_MISSING`. No model weights or physical camera measurements are included. See [camera-only guide](docs/camera-only.md).
+
 ![Running simulator dashboard](dashboard/screenshots/live-simulator.png)
 
 ## Run the simulator
@@ -25,6 +27,16 @@ npm.cmd run build --prefix dashboard
 ```
 
 Open <http://127.0.0.1:8000>. The host binds to localhost; LAN binding is rejected until authenticated deployment exists. `config/simulation.json` supplies the seed, image size, nominal loop rate, and data directory. The dashboard loads built assets from `dashboard/dist`, so rebuild after frontend edits. No devices are opened by simulation or replay.
+
+## Run camera-only observation
+
+After confirming the camera device, copy `config/camera.example.json` to a local configuration file and set `camera_device` to its `/dev/v4l/by-id/...-video-index0` path or an explicit `/dev/videoN` path/index. `auto` works only when exactly one camera candidate is found. The initial request is 640 × 480 at 15 fps; the dashboard reports the backend's negotiated readback and measured host receipt rate. With the existing environment and built dashboard:
+
+```sh
+.venv/bin/python -m balloontrack.cli camera --config config/camera.local.json
+```
+
+On this Windows development machine use `.venv\\Scripts\\python.exe` instead. Open <http://127.0.0.1:8000>. See [deployment](docs/deployment.md) for Pi inspection, release setup, SSH tunneling, and rollback. Camera mode remains observation-only even when a model is configured.
 
 ## Workflows
 

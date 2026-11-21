@@ -1,13 +1,16 @@
-export type Mode = "simulation" | "replay" | "hardware";
+export type Mode = "simulation" | "replay" | "camera" | "hardware";
 
 export interface Target {
   detected: boolean;
-  x_px: number;
-  y_px: number;
+  x_px: number | null;
+  y_px: number | null;
   predicted_x_px: number | null;
   predicted_y_px: number | null;
   uncertainty_px: number;
   track_state?: string;
+  track_id?: number | null;
+  box_xywh?: [number, number, number, number] | null;
+  score?: number | null;
 }
 
 export interface Status {
@@ -16,7 +19,18 @@ export interface Status {
   frame_id: number;
   monotonic_ms: number;
   target: Target | null;
-  depth: { valid: boolean; range_m: number | null } | null;
+  detections?: { box_xywh: [number, number, number, number]; score: number; track_id: number | null; selected: boolean }[];
+  tracks?: { track_id: number; state: string; x_px: number; y_px: number }[];
+  selection_changed?: boolean;
+  visual_state?: string;
+  camera?: { health: string; error?: string | null; source: string | null; backend: string | null; width_px: number | null; height_px: number | null; frame_width_px?: number | null; frame_height_px?: number | null; reported_fps: number | null; requested_fps: number | null; dropped_reads: number; overwritten_frames: number; requested_properties?: Record<string, number>; reported_properties?: Record<string, number> | null; property_set_results?: Record<string, boolean> | null };
+  detector?: { health: string; error?: string | null; backend?: string; input_size_px?: number; class_names?: string[]; weights_sha256?: string; license?: string; source?: string };
+  receipt_age_ms?: number | null;
+  result_age_ms?: number | null;
+  processing_latency_ms?: number | null;
+  preview_processing_hz?: number;
+  receipt_timestamp_kind?: string;
+  depth: { valid: boolean; range_m: number | null; source?: string } | null;
   controller: {
     state: string;
     yaw_deg: number | null;
@@ -37,6 +51,10 @@ export interface DetectorConfig {
   min_area_px: number;
   max_area_px: number;
   prediction_ms: number;
+  score_threshold: number;
+  min_visual_size_px: number;
+  track_expiry_ms: number;
+  roi: [number, number, number, number] | null;
 }
 
 export interface ConfigRevision {
@@ -144,7 +162,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  status: () => request<Status>("/api/status"),
+  status: (signal?: AbortSignal) => request<Status>("/api/status", { signal }),
   config: () => request<DetectorConfig>("/api/config"),
   updateConfig: (config: DetectorConfig) =>
     request<DetectorConfig>("/api/config", {

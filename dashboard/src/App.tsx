@@ -16,6 +16,11 @@ function fixed(value: number | null | undefined, digits = 1): string {
   return value == null || !Number.isFinite(value) ? "Unavailable" : value.toFixed(digits);
 }
 
+export function formatRange(status: Status | null): string {
+  if (status?.mode === "camera") return "Unavailable";
+  return status?.depth?.valid ? fixed(status.depth.range_m, 2) : "Unavailable";
+}
+
 function Metric({ label, value, unit }: { label: string; value: string; unit?: string }) {
   return (
     <div className="metric">
@@ -37,7 +42,7 @@ function Preview({ kind, label, connected }: { kind: "color" | "depth"; label: s
         {connected ? (
           <img src={`/api/preview/${kind}`} alt={`${label} live preview`} />
         ) : (
-          <div className="preview-unavailable">Waiting for the simulator stream</div>
+          <div className="preview-unavailable">Waiting for a fresh frame</div>
         )}
       </div>
     </section>
@@ -86,8 +91,9 @@ function Live({ status, connected, busy, onStop }: {
   busy: boolean;
   onStop: () => void;
 }) {
+  if (!connected || !status) return <section className="panel"><h1>Live status unavailable</h1><p>The backend status stream stopped. Camera preview and visual lock have been cleared.</p></section>;
+  if (status?.mode === "camera") return <CameraLive status={status} connected={connected} />;
   const target = status?.target?.detected ? status.target : null;
-  const depth = status?.depth?.valid ? status.depth : null;
   const predictionAvailable = target && target.track_state !== "outlier" && target.predicted_x_px !== null && target.predicted_y_px !== null;
   return (
     <>
@@ -109,7 +115,7 @@ function Live({ status, connected, busy, onStop }: {
         <Metric label="Color" value={fixed(status?.rates.color_hz)} unit="Hz" />
         <Metric label="Depth" value={fixed(status?.rates.depth_hz)} unit="Hz" />
         <Metric label="Processed" value={fixed(status?.rates.processed_hz)} unit="Hz" />
-        <Metric label="Range to visible surface" value={fixed(depth?.range_m, 2)} unit="m" />
+        <Metric label="Range to visible surface" value={formatRange(status)} unit="m" />
       </div>
       <div className="detail-grid">
         <section className="panel">
@@ -144,19 +150,60 @@ function Live({ status, connected, busy, onStop }: {
   );
 }
 
-const fields: { key: Exclude<keyof DetectorConfig, "schema_version">; label: string; min: number; max: number; step: number; unit: string; help: string }[] = [
+function CameraLive({ status, connected }: { status: Status; connected: boolean }) {
+  const state = status.visual_state ?? "NO_CAMERA";
+  const fresh = connected && status.camera?.health === "OK" && state !== "STALE";
+  const target = fresh ? status.target : null;
+  return <>
+    <div className="section-title"><div><p className="eyebrow">Observation only</p><h1>Live camera</h1><p>Visual tracking within the fixed camera field of view. No mechanical output is connected.</p></div><strong className="mode-badge camera">{state}</strong></div>
+    <div className="preview-grid camera-preview-grid"><Preview kind="color" label="RGB camera" connected={fresh} /></div>
+    <div className="metrics-grid">
+      <Metric label="Capture" value={fixed(status.rates.color_hz)} unit="Hz" />
+      <Metric label="Inference" value={fixed(status.rates.processed_hz)} unit="Hz" />
+      <Metric label="Preview processing" value={fixed(status.preview_processing_hz)} unit="Hz" />
+      <Metric label="Receipt age" value={fixed(status.receipt_age_ms)} unit="ms" />
+      <Metric label="Result age" value={fixed(status.result_age_ms)} unit="ms" />
+      <Metric label="Processing" value={fixed(status.processing_latency_ms)} unit="ms" />
+      <Metric label="Overwritten frames" value={String(status.camera?.overwritten_frames ?? 0)} />
+      <Metric label="Range" value={formatRange(status)} />
+    </div>
+    <div className="detail-grid">
+      <section className="panel"><div className="panel-heading"><h2>Visual selection</h2><span className="panel-note">Measured boxes and predicted markers differ in the preview</span></div>
+        <dl className="data-list"><div><dt>State</dt><dd>{state}</dd></div><div><dt>Selected ID</dt><dd>{target?.track_id ?? "None"}{status.selection_changed ? " (selection changed)" : ""}</dd></div><div><dt>Measured center</dt><dd>{target?.detected ? `${fixed(target.x_px)} × ${fixed(target.y_px)} px` : "Unavailable"}</dd></div><div><dt>Predicted center</dt><dd>{target?.track_state === "PREDICTED" ? `${fixed(target.predicted_x_px)} × ${fixed(target.predicted_y_px)} px` : "Unavailable"}</dd></div><div><dt>Visual IDs</dt><dd>{status.tracks?.map((track) => `#${track.track_id} ${track.state}`).join(", ") || "None"}</dd></div><div><dt>Detections</dt><dd>{status.detections?.length ?? 0}</dd></div><div><dt>Frame sequence</dt><dd>{status.frame_id}</dd></div></dl>
+      </section>
+      <section className="panel"><div className="panel-heading"><h2>Camera and model</h2></div><dl className="data-list"><div><dt>Camera</dt><dd>{status.camera?.health ?? "NO_CAMERA"}</dd></div><div><dt>Device</dt><dd>{status.camera?.source ?? "Unavailable"}</dd></div><div><dt>Backend</dt><dd>{status.camera?.backend ?? "Unavailable"}</dd></div><div><dt>Resolution</dt><dd>{status.camera?.width_px && status.camera?.height_px ? `${status.camera.width_px} × ${status.camera.height_px}` : "Unavailable"}</dd></div><div><dt>Requested / reported FPS</dt><dd>{fixed(status.camera?.requested_fps)} / {fixed(status.camera?.reported_fps)}</dd></div><div><dt>Detector</dt><dd>{status.detector?.health ?? "MODEL_MISSING"}</dd></div><div><dt>Read failures</dt><dd>{status.camera?.dropped_reads ?? 0}</dd></div></dl>
+        {status.detector?.health === "MODEL_MISSING" && <p className="caution">No verified balloon weights are configured. Camera preview remains available; visual recognition is inactive.</p>}
+        <p className="panel-note">Actual frame: {status.camera?.frame_width_px && status.camera?.frame_height_px ? `${status.camera.frame_width_px} × ${status.camera.frame_height_px}` : "Unavailable"} px. Backend readback is shown above; they may differ.</p>
+        {!!Object.keys(status.camera?.requested_properties ?? {}).length && <p className="panel-note">Camera properties requested: {JSON.stringify(status.camera?.requested_properties)}; read back: {JSON.stringify(status.camera?.reported_properties)}. A successful set call does not establish the actual exposure or latency.</p>}
+        {status.camera?.error && <p className="caution">{status.camera.error}</p>}
+      </section>
+    </div>
+  </>;
+}
+
+type NumericConfigKey = "threshold" | "min_area_px" | "max_area_px" | "prediction_ms" | "score_threshold" | "min_visual_size_px" | "track_expiry_ms";
+const fields: { key: NumericConfigKey; label: string; min: number; max: number; step: number; unit: string; help: string }[] = [
   { key: "threshold", label: "Darkness threshold", min: 0, max: 255, step: 1, unit: "gray level", help: "Pixels below this brightness enter the candidate mask." },
   { key: "min_area_px", label: "Minimum area", min: 10, max: 100000, step: 1, unit: "px²", help: "Rejects small dark specks." },
   { key: "max_area_px", label: "Maximum area", min: 10, max: 307200, step: 1, unit: "px²", help: "Rejects broad dark regions." },
   { key: "prediction_ms", label: "Prediction horizon", min: 0, max: 500, step: 1, unit: "ms", help: "Short forward estimate for tracking comparison." },
 ];
+const cameraFields: typeof fields = [
+  { key: "score_threshold", label: "Balloon score", min: 0.01, max: 1, step: 0.01, unit: "confidence", help: "Minimum model confidence for a balloon box." },
+  { key: "min_visual_size_px", label: "Minimum box side", min: 2, max: 1000, step: 1, unit: "px", help: "Rejects boxes too small for visual tracking." },
+  { key: "track_expiry_ms", label: "Track expiry", min: 50, max: 5000, step: 10, unit: "ms", help: "Maximum time since a measured observation before the visual ID is released." },
+];
 
-export function configError(config: DetectorConfig): string | null {
-  for (const field of fields) {
+export function configError(config: DetectorConfig, cameraMode = false): string | null {
+  for (const field of cameraMode ? cameraFields : fields) {
     const value = config[field.key];
     if (!Number.isFinite(value) || value < field.min || value > field.max) return `${field.label} must be between ${field.min} and ${field.max}.`;
   }
   if (config.min_area_px >= config.max_area_px) return "Maximum area must exceed minimum area.";
+  if (cameraMode && config.roi) {
+    const [x, y, width, height] = config.roi;
+    if (![x, y, width, height].every(Number.isFinite) || Math.min(x, y, width, height) < 0 || width <= 0 || height <= 0 || x + width > 1 || y + height > 1) return "ROI must be a nonempty normalized rectangle within the image.";
+  }
   return null;
 }
 
@@ -246,7 +293,7 @@ function CalibrationProfiles({ connected }: { connected: boolean }) {
   </section>;
 }
 
-function Tuning({ config, staged, setStaged, connected, busy, onApply, onReset, onRollback }: {
+function Tuning({ config, staged, setStaged, connected, busy, onApply, onReset, onRollback, cameraMode }: {
   config: DetectorConfig | null;
   staged: DetectorConfig | null;
   setStaged: (config: DetectorConfig) => void;
@@ -255,18 +302,19 @@ function Tuning({ config, staged, setStaged, connected, busy, onApply, onReset, 
   onApply: () => void;
   onReset: () => void;
   onRollback: (config: DetectorConfig) => void;
+  cameraMode: boolean;
 }) {
   const dirty = JSON.stringify(config) !== JSON.stringify(staged);
-  const validation = staged && configError(staged);
+  const validation = staged && configError(staged, cameraMode);
   return (
     <>
       <div className="section-title"><div><p className="eyebrow">Profile</p><h1>Detector tuning</h1><p>Edits are staged locally. Apply sends one validated configuration snapshot.</p></div></div>
       <section className="panel settings-panel">
-        <div className="panel-heading"><h2>Conventional detector</h2><span className="panel-note">Simulation profile</span></div>
+        <div className="panel-heading"><h2>{cameraMode ? "Balloon model" : "Conventional detector"}</h2><span className="panel-note">{cameraMode ? "Camera profile" : "Simulation profile"}</span></div>
         {staged ? (
           <>
             <div className="settings-grid">
-              {fields.map((field) => (
+              {(cameraMode ? cameraFields : fields).map((field) => (
                 <label className="setting" key={field.key}>
                   <span className="setting-head"><strong>{field.label}</strong><small>{field.unit}</small></span>
                   <input type="number" min={field.min} max={field.max} step={field.step} value={staged[field.key]}
@@ -275,14 +323,19 @@ function Tuning({ config, staged, setStaged, connected, busy, onApply, onReset, 
                 </label>
               ))}
             </div>
+            {cameraMode && <label className="setting"><span className="setting-head"><strong>Region of interest</strong><small>normalized x, y, width, height</small></span><input aria-label="Region of interest" value={staged.roi?.join(", ") ?? ""} placeholder="Full frame" onChange={(event) => {
+              const value = event.target.value.trim();
+              setStaged({ ...staged, roi: value ? value.split(",").map(Number) as [number, number, number, number] : null });
+            }} /><span className="setting-help">Leave empty for the full image. Values are fractions from 0 to 1.</span></label>}
             {validation && <p className="form-error" role="alert">{validation}</p>}
+            {cameraMode && <button className="secondary-button" disabled={busy} onClick={() => setStaged({ ...staged, score_threshold: 0.5, min_visual_size_px: 12, track_expiry_ms: 500, roi: null })}>Reset camera defaults</button>}
             <div className="form-actions"><button className="secondary-button" disabled={!dirty || busy} onClick={onReset}>Discard edits</button><button className="primary-button" disabled={!connected || !dirty || !!validation || busy} onClick={onApply}>{busy ? "Applying…" : "Apply settings"}</button></div>
           </>
         ) : <p className="empty-message">Configuration is unavailable while the backend is disconnected.</p>}
       </section>
       <ConfigHistory config={config} connected={connected} onRollback={onRollback} />
-      <CalibrationProfiles connected={connected} />
-      <section className="panel notice-panel"><h2>Physical calibration</h2><p>Camera intrinsics, depth registration, and axis limits require measured device profiles. Those settings are not editable from this simulator panel.</p></section>
+      {!cameraMode && <CalibrationProfiles connected={connected} />}
+      <section className="panel notice-panel"><h2>Geometry</h2><p>{cameraMode ? "A single RGB camera provides image position only. Intrinsic calibration does not establish balloon range." : "Camera intrinsics, depth registration, and axis limits require measured device profiles. Those settings are not editable from this simulator panel."}</p></section>
     </>
   );
 }
@@ -474,7 +527,7 @@ function Dataset({ sessions, connected, busy, onSave, setMessage }: {
       <section className="panel summary-panel"><div className="panel-heading"><h2>Held-out review summary</h2><span className="panel-note">Manually labeled frames only</span></div>{summary ? <div className="summary-grid"><Metric label="Labeled" value={String(summary.labeled_frames)} /><Metric label="Unlabeled" value={String(summary.unlabeled_frames)} /><Metric label="Visible targets" value={String(summary.positive_frames)} /><Metric label="Negative frames" value={String(summary.negative_frames)} /><Metric label="Detection recall" value={summary.detection_recall == null ? "Unavailable" : fixed(summary.detection_recall * 100)} unit="%" /><Metric label="False positive rate" value={summary.false_positive_rate == null ? "Unavailable" : fixed(summary.false_positive_rate * 100)} unit="%" /><Metric label="Median localization error" value={fixed(summary.median_localization_error_px)} unit="px" /></div> : <p className="empty-message">Select a recorded session for a labeled-frame summary.</p>}</section>
       <section className="panel comparison-panel"><div className="panel-heading"><h2>Tracking baseline comparison</h2><span className="panel-note">Offline image-space evidence</span></div>
         <p>Latest observation, filtered estimate, and bounded prediction are compared with manual future-position labels on the same recording. No physical contact result is inferred.</p>
-        <button className="secondary-button" disabled={!connected || !sessionId || comparing} onClick={() => void compare()}>{comparing ? "Comparing…" : "Compare baselines"}</button>
+        {selectedSession?.mode === "camera" ? <p className="panel-note">The simulation-only dark-contour baseline is unavailable for camera recordings. Review model suggestions and manual labels here.</p> : <button className="secondary-button" disabled={!connected || !sessionId || comparing} onClick={() => void compare()}>{comparing ? "Comparing…" : "Compare baselines"}</button>}
         {comparison && <><p className="panel-note">{comparison.labeled_visible_frames} visible labels; horizon {comparison.prediction_horizon_ms} ms; label skew at most {comparison.maximum_label_skew_ms} ms.</p><div className="summary-grid">{(["latest", "filtered", "predicted"] as const).map((name) => <Metric key={name} label={`${name} median error (${comparison[name].count} samples)`} value={fixed(comparison[name].median_error_px)} unit="px" />)}</div></>}
       </section>
     </>
@@ -487,7 +540,7 @@ function Diagnostics({ status }: { status: Status | null }) {
       <div className="section-title"><div><p className="eyebrow">System</p><h1>Diagnostics</h1><p>Readiness information comes from the running backend.</p></div></div>
       <div className="detail-grid">
         <section className="panel"><div className="panel-heading"><h2>Readiness blockers</h2></div>{status?.blockers.length ? <ul className="blocker-list">{status.blockers.map((blocker) => <li key={blocker}>{blocker}</li>)}</ul> : <p className="empty-message">{status ? "No blockers reported by this mode." : "Backend status is unavailable."}</p>}</section>
-        <section className="panel"><div className="panel-heading"><h2>Runtime</h2></div><dl className="data-list"><div><dt>Mode</dt><dd>{status?.mode ?? "Unavailable"}</dd></div><div><dt>Frame</dt><dd>{status?.frame_id ?? "Unavailable"}</dd></div><div><dt>Runtime clock</dt><dd>{status ? `${fixed(status.monotonic_ms / 1000)} s` : "Unavailable"}</dd></div><div><dt>Controller state</dt><dd>{status?.controller.state ?? "Unavailable"}</dd></div><div><dt>Simulated protocol session</dt><dd>{status?.controller.protocol_session ?? "Unavailable"}</dd></div><div><dt>Rejected protocol frames</dt><dd>{status?.controller.protocol_rejected_frames ?? "Unavailable"}</dd></div></dl></section>
+        <section className="panel"><div className="panel-heading"><h2>Runtime</h2></div><dl className="data-list"><div><dt>Mode</dt><dd>{status?.mode ?? "Unavailable"}</dd></div><div><dt>Frame</dt><dd>{status?.frame_id ?? "Unavailable"}</dd></div><div><dt>Runtime clock</dt><dd>{status ? `${fixed(status.monotonic_ms / 1000)} s` : "Unavailable"}</dd></div>{status?.mode === "camera" ? <><div><dt>Camera health</dt><dd>{status.camera?.health ?? "NO_CAMERA"}</dd></div><div><dt>Detector health</dt><dd>{status.detector?.health ?? "MODEL_MISSING"}</dd></div><div><dt>Visual state</dt><dd>{status.visual_state ?? "Unavailable"}</dd></div><div><dt>Timestamp</dt><dd>{status.receipt_timestamp_kind ?? "Host receipt only"}</dd></div><div><dt>Model SHA-256</dt><dd className="mono">{status.detector?.weights_sha256 ?? "Unavailable"}</dd></div><div><dt>Model license</dt><dd>{status.detector?.license ?? "Unavailable"}</dd></div></> : <><div><dt>Controller state</dt><dd>{status?.controller.state ?? "Unavailable"}</dd></div><div><dt>Simulated protocol session</dt><dd>{status?.controller.protocol_session ?? "Unavailable"}</dd></div><div><dt>Rejected protocol frames</dt><dd>{status?.controller.protocol_rejected_frames ?? "Unavailable"}</dd></div></>}</dl></section>
       </div>
     </>
   );
@@ -505,12 +558,20 @@ export function App() {
 
   useEffect(() => {
     let active = true;
+    let inFlight = false;
     const refresh = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      const abort = new AbortController();
+      const timeout = window.setTimeout(() => abort.abort(), 2000);
       try {
-        const next = await api.status();
+        const next = await api.status(abort.signal);
         if (active) { setStatus(next); setConnected(true); }
       } catch {
         if (active) { setConnected(false); setStatus(null); }
+      } finally {
+        window.clearTimeout(timeout);
+        inFlight = false;
       }
     };
     void refresh();
@@ -549,7 +610,7 @@ export function App() {
   }
 
   async function applyConfig() {
-    if (!staged || configError(staged)) return;
+    if (!staged || configError(staged, status?.mode === "camera")) return;
     await perform("apply", async () => {
       const saved = await api.updateConfig(staged);
       setConfig(saved);
@@ -570,7 +631,7 @@ export function App() {
         <div className="content-wrap">
           {message && <div className="toast" role="status"><span>{message}</span><button aria-label="Dismiss message" onClick={() => setMessage(null)}>×</button></div>}
           {page === "live" && <Live status={status} connected={connected} busy={busy === "stop"} onStop={() => void perform("stop", api.stop, "Controller stopped and disarmed.")} />}
-          {page === "tuning" && <Tuning config={config} staged={staged} setStaged={setStaged} connected={connected} busy={busy === "apply"} onApply={() => void applyConfig()} onReset={() => setStaged(config)} onRollback={(restored) => { setConfig(restored); setStaged(restored); setMessage("Previous detector revision restored."); }} />}
+          {page === "tuning" && <Tuning config={config} staged={staged} setStaged={setStaged} connected={connected} busy={busy === "apply"} cameraMode={status?.mode === "camera"} onApply={() => void applyConfig()} onReset={() => setStaged(config)} onRollback={(restored) => { setConfig(restored); setStaged(restored); setMessage("Previous detector revision restored."); }} />}
           {page === "sessions" && <Sessions sessions={sessions} connected={connected} busy={busy} mode={status?.mode ?? null} onStart={() => void perform("start", api.startSession, "Recording started.")} onStop={() => void perform("finish", api.stopSession, "Recording stopped.")} onRefresh={() => void api.sessions().then(setSessions).catch((error: Error) => setMessage(error.message))} />}
           {page === "dataset" && <Dataset sessions={sessions} connected={connected} busy={busy} onSave={(sessionId, frameId, visible, box) => perform("label", () => api.saveLabel(sessionId, frameId, visible, box), "Manual label saved.")} setMessage={setMessage} />}
           {page === "diagnostics" && <Diagnostics status={status} />}
