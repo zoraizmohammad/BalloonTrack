@@ -56,6 +56,7 @@ class ObservationRuntime:
                 self.model_error = str(error)
         self.selection = VisualSelection()
         self.lock = threading.Lock()
+        self.process_lock = threading.RLock()
         self.shutdown = threading.Event()
         self.thread: threading.Thread | None = None
         self.record_writer: threading.Thread | None = None
@@ -157,6 +158,10 @@ class ObservationRuntime:
                 self.processing_error = str(error)
 
     def process(self, frame: CameraFrame) -> dict:
+        with self.process_lock:
+            return self._process_frame(frame)
+
+    def _process_frame(self, frame: CameraFrame) -> dict:
         start_ns = time.monotonic_ns()
         with self.lock:
             config = self.config
@@ -408,20 +413,20 @@ class ObservationRuntime:
             return self.preview_jpeg
 
     def update_config(self, config: DetectorConfig) -> DetectorConfig:
-        with self.lock:
+        with self.process_lock, self.lock:
             self.config_store.save(config)
             self.config = config
             self.selection.reset()
         return config
 
     def rollback_config(self) -> DetectorConfig:
-        with self.lock:
+        with self.process_lock, self.lock:
             self.config = self.config_store.rollback()
             self.selection.reset()
             return self.config
 
     def stop(self) -> dict:
-        with self.lock:
+        with self.process_lock, self.lock:
             self.selection.reset()
             self.status_data["target"] = None
             self.status_data["visual_state"] = "SEARCHING"

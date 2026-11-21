@@ -158,6 +158,37 @@ def test_camera_config_rejects_unknown_properties_and_invalid_roi():
         DetectorConfig(roi=(0.8, 0, 0.3, 1))
 
 
+def test_tuning_waits_for_inflight_observation_before_reset(tmp_path):
+    entered = threading.Event()
+    release = threading.Event()
+    applied = threading.Event()
+
+    class SlowModel(FakeModel):
+        def detect(self, image, config):
+            entered.set()
+            assert release.wait(2)
+            return [Detection(100, 100, 400, (90, 90, 20, 20), 0.9)]
+
+    runtime, _ = camera_runtime(tmp_path, SlowModel())
+    frame = CameraFrame(np.zeros((240, 320, 3), np.uint8), time.monotonic_ns(), sequence=1)
+    worker = threading.Thread(target=runtime.process, args=(frame,))
+    worker.start()
+    assert entered.wait(2)
+
+    def apply():
+        runtime.update_config(DetectorConfig(score_threshold=0.7))
+        applied.set()
+
+    updater = threading.Thread(target=apply)
+    updater.start()
+    assert not applied.wait(0.05)
+    release.set()
+    worker.join(2)
+    updater.join(2)
+    assert applied.is_set()
+    assert runtime.selection.selected_id is None
+
+
 def test_tracking_association_dropout_expiry_and_new_selection():
     selection = VisualSelection()
     first = Detection(100, 100, 400, (90, 90, 20, 20), 0.9)
