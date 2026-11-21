@@ -18,6 +18,7 @@ uname -m
 free -h
 python3 --version
 python3 -m pip --version
+command -v git
 ls -l /dev/v4l/by-id/ /dev/video* 2>/dev/null
 command -v v4l2-ctl && v4l2-ctl --list-devices
 python3 -c 'import cv2, numpy; print(cv2.__version__, numpy.__version__)' 2>/dev/null || true
@@ -25,7 +26,30 @@ python3 -c 'import cv2, numpy; print(cv2.__version__, numpy.__version__)' 2>/dev
 
 Review the output for Python compatibility (`>=3.11,<3.14`), the C270 identity, available capture modes, existing virtual environments, and free space. The repository lockfile was generated on Windows Python 3.11 and **has not been resolved on ARM**. If its wheels are supported on the inspected Pi, create a new release directory and venv, install the pinned lock inside that venv, and run `pip check`. If ARM wheels are unavailable, use Raspberry Pi OS packages such as `python3-opencv` only after checking their installed NumPy/OpenCV versions against this application; `--system-site-packages` can expose apt packages to the venv. Do not use `sudo pip`, `--break-system-packages`, or an OS upgrade as a shortcut. The exact package branch remains pending Pi inspection.
 
-Keep the previous release and data directory intact. Transfer a reviewed, committed source snapshot into a new `~/balloontrack/releases/<commit>` directory; build `dashboard/dist` on the development machine and copy it alongside the Python source if Node is unavailable on the Pi. Do not copy the untracked instruction or fabrication folders as part of this camera application release. Keep the camera config and recordings outside the release directory, for example under `~/balloontrack/config/` and `~/balloontrack/data/`, and pass their paths explicitly. After dependencies and a visible camera are checked, start manually:
+Keep the previous release and data directory intact. A Git bundle carries the reviewed, committed source without the untracked instruction or fabrication folders. Build `dashboard/dist` on the development machine and copy it separately because built assets are ignored by Git. From this Windows repository, after checking `git status` and the intended commit:
+
+```powershell
+$releaseCommit = (git rev-parse --short HEAD).Trim()
+$releaseBundlePath = Join-Path $env:TEMP "balloontrack-camera-$releaseCommit.bundle"
+git bundle create "$releaseBundlePath" main
+git bundle verify "$releaseBundlePath"
+scp "$releaseBundlePath" balloon@balloon.local:~/balloontrack-camera.bundle
+```
+
+On the reachable Pi, preserve any existing deployment, then clone the bundle into a new release directory:
+
+```sh
+mkdir -p ~/balloontrack/releases
+git clone ~/balloontrack-camera.bundle ~/balloontrack/releases/<commit>
+```
+
+Use the short commit printed by `git rev-parse --short HEAD` in place of `<commit>`. From Windows, copy the already built frontend into the cloned release's `dashboard/` directory:
+
+```powershell
+scp -r .\dashboard\dist balloon@balloon.local:~/balloontrack/releases/<commit>/dashboard/
+```
+
+Keep the camera config and recordings outside the release directory, for example under `~/balloontrack/config/` and `~/balloontrack/data/`, and pass their paths explicitly. After dependencies and a visible camera are checked, start manually:
 
 ```sh
 mkdir -p ~/balloontrack/config ~/balloontrack/data
