@@ -11,3 +11,5 @@ The supplied Sender Rev A fabrication archive was subsequently added to Git unch
 Codex later checked the Pi camera release through its read-only status endpoint and added host receipt-to-preview timing in the separate development checkout. Validation used the existing native C tests and Python tests with a fake capture source for the new diagnostic. The live release was left running.
 
 Pi-side Codex work also added an opt-in red-contour demonstration and typed camera recording controls. Its development log records detached servo bench tests; this Windows integration did not repeat those physical tests or enable motor output in the camera application. The instruction files brought to the Pi for Codex context remain outside the published repository.
+
+On 2026-11-22, Codex added optional camera status reporting to the host terminal using the existing red-contour demo and visual tracker. Synthetic software tests checked measured, predicted, and stale image-coordinate output. This change did not read GPIO, switch a relay, open the servo adapter, move hardware, or validate balloon recognition.

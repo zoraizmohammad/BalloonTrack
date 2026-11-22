@@ -38,6 +38,8 @@ After confirming the camera device, copy `config/camera.example.json` to a local
 .venv/bin/python -m balloontrack.cli camera --config config/camera.local.json
 ```
 
+Add `--console` to print camera, detector, visual-track state, selected track ID, and measured or predicted image offsets in pixels. To try the explicitly labeled red contour demo, set `"red_contour_demo": true` in the local camera config. It is a color-based proposal, not a validated balloon model. Neither option opens GPIO, a relay, or a servo controller.
+
 On this Windows development machine use `.venv\\Scripts\\python.exe` instead. Open <http://127.0.0.1:8000>. See [deployment](docs/deployment.md) for Pi inspection, release setup, SSH tunneling, and rollback. Camera mode remains observation-only even when a model is configured.
 
 ## Workflows

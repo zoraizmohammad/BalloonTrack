@@ -27,3 +27,11 @@ The DFRobot related-code RAR linked from the reference page could not be fetched
 | [OpenCV video I/O properties](https://docs.opencv.org/4.x/d4/d15/group__videoio__flags__base.html) | V4L2 is a Linux backend; width, height, FPS, and properties are backend-dependent. Requests and readback are reported separately. |
 | [Ultralytics COCO class list](https://github.com/ultralytics/ultralytics/blob/main/ultralytics/cfg/datasets/coco.yaml) | COCO lists sports ball and kite, but no balloon class. Generic COCO weights are not a balloon detector. |
 | [Ultralytics ONNX export](https://docs.ultralytics.com/integrations/onnx) | Raw detection ONNX output can use `(1, 4 + classes, proposals)` when exported without graph NMS. The adapter supports that explicit contract; actual supplied weights still need validation. |
+
+## GPIO and servo adapter references checked 2026-11-22
+
+| Source | Adopted evidence and limit |
+| --- | --- |
+| [Raspberry Pi GPIO pinout](https://www.raspberrypi.com/documentation/computers/raspberry-pi.html#gpio-pinout) | On the standard 40-pin header, physical pin 40 is `GP21` and physical pin 11 is `GP17`. This does not verify the user's wire placement, voltage, input bias, or relay load. |
+| [FEETECH adapter guide](https://ftservo.github.io/ftservo-wiki/tools/adapters/) | FE-URT-2 is a USB adapter with TTL and RS485 ports. Select the port, power, and signal pin order for the exact servo; adapter identity alone does not establish the motor model. |
+| [FEETECH protocol guide](https://ftservo.github.io/ftservo-wiki/reference/protocol/) | Servo series can use different application protocols and register maps despite sharing an adapter. Do not infer a model-specific command set from the URT2 label. |

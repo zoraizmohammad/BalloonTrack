@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+import threading
 
 import uvicorn
 
@@ -19,7 +20,10 @@ def main() -> None:
     parser.add_argument("--config", type=Path)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--console", action="store_true", help="print camera visual status")
     args = parser.parse_args()
+    if args.console and args.mode != "camera":
+        parser.error("--console is available only in camera mode")
     if args.host not in ("127.0.0.1", "localhost"):
         parser.error(
             "LAN binding requires an authenticated deployment profile, which is not implemented"
@@ -57,7 +61,24 @@ def main() -> None:
             mode=mode, data_dir=args.data_dir or Path("data"), replay_id=args.session_id
         )
         app = create_app(runtime)
-    uvicorn.run(app, host=args.host, port=args.port, reload=False, workers=1)
+    console_stop = threading.Event()
+    console_thread = None
+    if args.console:
+        from balloontrack.camera_console import watch_camera_status
+
+        console_thread = threading.Thread(
+            target=watch_camera_status,
+            args=(camera_runtime, console_stop),
+            name="balloontrack-camera-console",
+            daemon=True,
+        )
+        console_thread.start()
+    try:
+        uvicorn.run(app, host=args.host, port=args.port, reload=False, workers=1)
+    finally:
+        console_stop.set()
+        if console_thread is not None:
+            console_thread.join(timeout=2)
 
 
 if __name__ == "__main__":

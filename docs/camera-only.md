@@ -4,7 +4,7 @@
 
 ## Configure and run
 
-Use `config/camera.example.json` as the schema example. Copy it to ignored `config/camera.local.json` and edit that local copy. `camera_device` accepts a full device path or a JSON integer index. On Linux, `auto` first checks `/dev/v4l/by-id/*-video-index0`, then `/dev/video*`, and refuses to guess if more than one candidate exists. Check `ls -l /dev/v4l/by-id/` and `v4l2-ctl --list-devices` on the actual Pi. The Logitech C270 is identified by the supplied fabrication package, but its connected USB identity and supported modes have not been observed here.
+Use `config/camera.example.json` as the schema example. Copy it to ignored `config/camera.local.json` and edit that local copy. `camera_device` accepts a full device path or a JSON integer index. On Linux, `auto` first checks `/dev/v4l/by-id/*-video-index0`, then `/dev/video*`, and refuses to guess if more than one candidate exists. Check `ls -l /dev/v4l/by-id/` and `v4l2-ctl --list-devices` on the actual Pi. The connected Logitech C270 was observed at `/dev/v4l/by-id/usb-046d_C270_HD_WEBCAM_E080DDD0-video-index0` with a 640x480, 15 fps mode on 2026-11-21; its real-world recognition performance remains unmeasured.
 
 `width_px`, `height_px`, and `frame_rate_hz` are requests, not guarantees. `camera_properties` may contain only `exposure`, `auto_exposure`, `brightness`, `contrast`, `saturation`, `gain`, `focus`, or `autofocus`, with finite numeric values. The API reports set results and backend readback; neither establishes sensor exposure time or capture latency. The `freshness_ms` limit covers host receipt and processing ages, not photon-to-display latency. The frame timestamp is host monotonic **receipt** time. No exposure timestamp is claimed.
 
@@ -13,6 +13,8 @@ cp config/camera.example.json config/camera.local.json
 # Edit camera_device after listing actual devices.
 .venv/bin/python -m balloontrack.cli camera --config config/camera.local.json
 ```
+
+Add `--console` to print status changes and at most one advancing frame per second in the terminal. A selected track reports its ID, measured or predicted pixel center, and image offset from the frame center. Positive horizontal offset means image right; positive vertical offset means image down. These values are observations, not calibrated yaw/pitch angles or actuator requests. The console option does not open GPIO or serial devices.
 
 The service binds to `127.0.0.1:8000`. The annotated MJPEG preview uses the same frame as its measured boxes and track markers and prints its sequence number. The separately polled JSON status may be newer than the image currently being painted; the browser never draws status boxes over a different frame. When the camera fails or the status transport stalls, the UI hides the old preview/lock. Camera reopen retries after `camera_reopen_s` seconds. The capture handoff has one frame slot; overwritten-frame count measures frames replaced before inference, not all sensor or driver buffering.
 
