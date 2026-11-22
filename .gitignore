@@ -11,3 +11,8 @@ data/
 *.db
 .env
 config/*.local.json
+/AGENTS.md
+/BalloonTrack_Codex_Build_Prompt.md
+/BalloonTrack_Pi_Camera_Migration/
+/CODEX_PI_HANDOFF.md
+/START_HERE.md
