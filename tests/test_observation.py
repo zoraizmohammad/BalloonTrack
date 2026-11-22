@@ -122,6 +122,8 @@ def test_no_camera_model_missing_stale_and_recovery(tmp_path):
         assert status["camera"]["backend"] == "fake"
         assert status["camera"]["frame_width_px"] == 320
         assert status["rates"]["processed_hz"] == 0
+        assert status["receipt_to_preview_ms"] >= status["processing_latency_ms"] >= 0
+        assert status["result_age_ms"] >= 0
         assert runtime.preview("color") is not None
         assert client.get("/api/preview/depth").status_code == 404
         wait_until(lambda: runtime.status()["visual_state"] in ("STALE", "NO_CAMERA"))
@@ -149,6 +151,7 @@ def test_missing_camera_does_not_prevent_api_startup(tmp_path):
         assert status["visual_state"] == "NO_CAMERA"
         assert status["camera"]["error"] == "camera not attached"
         assert status["detector"]["health"] == "MODEL_MISSING"
+        assert status["receipt_to_preview_ms"] is None
 
 
 def test_camera_config_rejects_unknown_properties_and_invalid_roi():

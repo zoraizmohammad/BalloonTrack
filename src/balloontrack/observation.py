@@ -67,10 +67,7 @@ class ObservationRuntime:
         self.recording_error: str | None = None
         self.processing_error: str | None = None
         self.last_result_ns: int | None = None
-        self.last_receipt_ns: int | None = None
-        self.last_sequence = 0
         self.processed_rate_hz = 0.0
-        self.processing_latency_ms: float | None = None
         self.preview_jpeg: bytes | None = None
         self.last_settings: CameraSettings | None = None
         self.status_data: dict = {
@@ -92,6 +89,7 @@ class ObservationRuntime:
             "blockers": [],
             "rates": {"color_hz": 0.0, "depth_hz": 0.0, "processed_hz": 0.0},
             "recording_dropped_frames": 0,
+            "receipt_to_preview_ms": None,
         }
 
     def start(self) -> None:
@@ -207,9 +205,6 @@ class ObservationRuntime:
                 if not self.processed_rate_hz
                 else 0.8 * self.processed_rate_hz + 0.2 * instant
             )
-        self.last_result_ns = finished_ns
-        self.last_receipt_ns = frame.receipt_monotonic_ns
-        self.processing_latency_ms = (finished_ns - start_ns) / 1e6
         with self.capture.lock:
             settings = self.capture.settings
             capture_rate = self.capture.capture_rate_hz
@@ -251,12 +246,14 @@ class ObservationRuntime:
             "recording_dropped_frames": self.recording_dropped,
             "camera": self._camera_details(settings, dropped_reads, overwritten),
             "detector": self._detector_details(),
-            "processing_latency_ms": round(self.processing_latency_ms, 2),
+            "processing_latency_ms": round((finished_ns - start_ns) / 1e6, 2),
+            "receipt_to_preview_ms": round((finished_ns - frame.receipt_monotonic_ns) / 1e6, 2),
             "receipt_timestamp_kind": frame.clock_domain,
         }
         with self.lock:
             self.status_data = status
             self.preview_jpeg = preview_jpeg
+            self.last_result_ns = finished_ns
         self._record_frame(frame, target)
         return status
 
@@ -358,7 +355,6 @@ class ObservationRuntime:
         }
 
     def status(self) -> dict:
-        now_ns = time.monotonic_ns()
         with self.capture.lock:
             settings = self.capture.settings
             capture_rate = self.capture.capture_rate_hz
@@ -368,10 +364,10 @@ class ObservationRuntime:
             latest = self.capture.latest
         with self.lock:
             status = self.status_data.copy()
+            last_result_ns = self.last_result_ns
+        now_ns = time.monotonic_ns()
         receipt_age = (now_ns - latest.receipt_monotonic_ns) / 1e6 if latest is not None else None
-        result_age = (
-            (now_ns - self.last_result_ns) / 1e6 if self.last_result_ns is not None else None
-        )
+        result_age = (now_ns - last_result_ns) / 1e6 if last_result_ns is not None else None
         camera_health = (
             "NO_CAMERA"
             if settings is None

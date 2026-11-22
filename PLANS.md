@@ -53,3 +53,12 @@ No balloon-trained ONNX weights or metadata were supplied, so the detector corre
 
 - [x] With the camera-only process still running, read-only `lsusb`, `/dev/serial/by-id`, `udevadm info`, and `ps` on the Pi found a QinHeng `1a86:55d3` USB Single Serial interface at `/dev/serial/by-id/usb-1a86_USB_Single_Serial_5B79029497-if00`, resolving to `/dev/ttyACM0`. This proves only that a USB serial interface is present; it does not identify the attached motor or validate wiring, supply, protocol, limits, or feedback.
 - [ ] Obtain clear motor-label, adapter/driver, full wiring, supply, and mount photos plus the exact model and power ratings. Compare those with the vendor documentation, identify a physical disconnect and independent stop, and document a reviewed unloaded test profile before opening the interface or powering a motion test. No serial commands, GPIO writes, motor movement, or servo settings were attempted.
+
+## Pi development checkout follow-up
+
+- [x] Verified the running camera release through read-only `ps`, `GET /api/status`, and Git status. PID 2603 reported V4L2 capture at 640×480 and 15 fps. Frame IDs advanced from 45259 to 46303 across checks. The detector reported `MODEL_MISSING` and the release checkout was clean.
+- [x] Added `receipt_to_preview_ms` to the development checkout's status API and sampled the result timestamp with its published frame metadata. The interval uses the host monotonic clock and ends when the annotated JPEG is encoded. This change was software-tested with a fake camera and remains undeployed.
+- [x] Compiled the existing native tests using `cc -std=c11 -Wall -Wextra -Werror -Ifirmware/main firmware/main/protocol.c firmware/main/safety.c firmware/tests/test_native.c -o "$native_check/test_native"` with `native_check=$(mktemp -d)`. The executable exited 0.
+- [x] In the development checkout's Python 3.13 venv, `.venv/bin/python -m pip check` passed, `.venv/bin/python -m pytest -q` passed all 46 tests with one Starlette/AnyIO deprecation warning after the editable install completed, and Black and mypy passed.
+
+Next observation step is a visual inspection through the existing SSH tunnel, followed by representative positive and negative recordings. The electrical and mechanical safety review awaits the motor, adapter, wiring, supply, and mount evidence requested above.

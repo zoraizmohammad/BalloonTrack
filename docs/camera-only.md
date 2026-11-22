@@ -16,6 +16,8 @@ cp config/camera.example.json config/camera.local.json
 
 The service binds to `127.0.0.1:8000`. The annotated MJPEG preview uses the same frame as its measured boxes and track markers and prints its sequence number. The separately polled JSON status may be newer than the image currently being painted; the browser never draws status boxes over a different frame. When the camera fails or the status transport stalls, the UI hides the old preview/lock. Camera reopen retries after `camera_reopen_s` seconds. The capture handoff has one frame slot; overwritten-frame count measures frames replaced before inference, not all sensor or driver buffering.
 
+In `GET /api/status`, `receipt_to_preview_ms` measures the interval from host receipt of the reported `frame_id` through completion of its annotated JPEG. It includes the wait before processing and the time spent processing the frame. It is null until the first preview completes and can retain the last measurement when capture is stale. Use it with camera health and `result_age_ms`, the age of that preview at the status sample. Camera exposure, network transfer, and browser rendering lie outside this interval.
+
 ## Recognition and tracking
 
 No balloon-trained weights are present. With both model paths `null`, preview, recording, and diagnostics work, while the detector reports `MODEL_MISSING`. A generic COCO model is rejected by the required class mapping; sports ball and kite are not balloon labels. Do not use the simulator's dark-contour output as recognition evidence for camera footage.
