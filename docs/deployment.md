@@ -1,6 +1,31 @@
 # Deployment notes
 
-The simulator and explicit camera-only observation profile both bind to loopback. The Pi hostname and SSH user are `balloon`. On 2026-11-21 the Pi was reached at `172.28.3.90` on DukeVisitor; this DHCP address may change. `balloon.local` did not resolve from the Windows laptop. A manual camera-only release is running without a system service.
+The simulator and explicit camera-only observation profile both bind to loopback. The Pi hostname and SSH user are `balloon`. On 2026-11-22 the Pi was reached at `172.28.3.90` on DukeVisitor; this DHCP address may change. `balloon.local` did not resolve from the Windows laptop. A manual camera-only release is running without a system service.
+
+## Observation console release on 2026-11-22
+
+Commit `3ed1413` was transferred by Git bundle into `/home/balloon/balloontrack/releases/3ed1413` without changing the development checkout or the earlier `e586891` release. Its Python 3.13 virtual environment passed `pip check` and 12 focused tests. The manual process uses `/home/balloon/balloontrack/config/camera.red-demo-3ed1413.json`, copied from the previous red-demo config and set to the observed stable C270 path. The API reported V4L2 capture at 640x480 and 15 fps, `RED_CONTOUR_DEMO`, and an advancing visual track. The log printed measured image offsets. This does not establish that the scene object was a balloon or that any actuator is ready.
+
+The process runs on Pi loopback port 8000. Use the SSH tunnel shown below to open the dashboard from the laptop. On the Pi, inspect it with:
+
+```sh
+ps -p "$(cat ~/balloontrack/camera-3ed1413.pid)" -o pid=,args=
+curl -fsS http://127.0.0.1:8000/api/status
+tail -f ~/balloontrack/logs/camera-3ed1413.log
+```
+
+After checking the PID is the BalloonTrack camera process, stop it with `kill "$(cat ~/balloontrack/camera-3ed1413.pid)"`. To start this release again on a free port and camera:
+
+```sh
+cd ~/balloontrack/releases/3ed1413
+nohup .venv/bin/python -u -m balloontrack.cli camera \
+  --config ~/balloontrack/config/camera.red-demo-3ed1413.json \
+  --data-dir ~/balloontrack/data --console \
+  > ~/balloontrack/logs/camera-3ed1413.log 2>&1 < /dev/null &
+echo $! > ~/balloontrack/camera-3ed1413.pid
+```
+
+For rollback, stop that process, then start the preserved `e586891` release using the command in the historical section below. Its config, virtual environment, and data remain separate. Neither release opens GPIO or the servo controller in camera mode. The console log grows while the manual process runs; rotate it when restarting if retained long term.
 
 ## Observed Pi release on 2026-11-21
 
