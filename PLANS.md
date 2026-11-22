@@ -62,3 +62,28 @@ No balloon-trained ONNX weights or metadata were supplied, so the detector corre
 - [x] In the development checkout's Python 3.13 venv, `.venv/bin/python -m pip check` passed, `.venv/bin/python -m pytest -q` passed all 46 tests with one Starlette/AnyIO deprecation warning after the editable install completed, and Black and mypy passed.
 
 Next observation step is a visual inspection through the existing SSH tunnel, followed by representative positive and negative recordings. The electrical and mechanical safety review awaits the motor, adapter, wiring, supply, and mount evidence requested above.
+
+## Detached pitch bench test
+
+The following bench results were recorded in Pi development commit `968fc79`; they were not repeated during the Windows integration. The camera-only application still has no motor output path.
+
+- [x] Assigned **pitch** to the tested FEETECH STS3215-12V on bus ID 1 at 1,000,000 baud through the FEETECH USB serial-bus adapter. The detached servo completed four nominal 60° out-and-back cycles in 20 seconds, with encoder readings of 760 and 82 counts at the endpoints. Torque was verified off afterward.
+- [x] Assigned **yaw** to the second servo, reported connected by the operator.
+- [x] Verified Yaw at bus ID 1 and 1,000,000 baud with Pitch disconnected. The read-only ping returned no error flags.
+- [x] Assigned the isolated Yaw servo bus ID 2. Verified its ping and ID register, confirmed ID 1 was silent, and verified EEPROM relocked and torque off.
+- [x] Rechecked Pitch on its own after reconnecting the USB adapter. Its ping and ID register confirmed ID 1, and ID 2 was silent.
+- [x] Verified Pitch at ID 1 and Yaw at ID 2 on the shared bus after reconnection. Both pings returned clear status, both ID registers matched, and both torque registers read 0.
+- [x] Bench-tested detached Yaw at ID 2. It completed four nominal 60° out-and-back cycles in 20 seconds. Encoder feedback started at 4078, reached 3398 on each outward leg, and finished at 4076. Verified torque off afterward.
+- [ ] Verify the exact Yaw model and establish mounted axis calibration and limits.
+
+### Camera-only red contour demo
+
+Added an opt-in HSV contour detector for rounded red objects with the existing image-space Kalman tracker. Synthetic frames verified tracking, square rejection, ROI coordinates, and dropout prediction. The live C270 overlay still needs a check after restarting the Pi desktop preview with the local camera configuration.
+
+## Pi code integration on Windows on 2026-11-22
+
+- [x] Fetched the Pi workspace's two local commits into a review ref. The first commit was integrated after checks. The second Pi commit contained application changes plus the untracked-instruction files that must not be published; only its application, recording, and documentation changes were selected for the local branch. The original Pi commits remain intact in the Pi workspace.
+- [x] Kept the red contour mode opt-in and explicitly labeled as a synthetic demo, exposed the recording page from the existing camera dashboard, and cleared its preview when status transport fails. Added focused synthetic and API tests for the demo and typed recording persistence, plus browser checks for the recording link and transport loss.
+- [x] Windows `.venv/Scripts/python.exe -m pytest -q` passed 48 tests with one Starlette/AnyIO deprecation warning. Black checked 43 files; mypy found no issues in 23 source files. `npm.cmd test --prefix dashboard` passed 8 tests; `npm.cmd run lint --prefix dashboard` and `npm.cmd run build --prefix dashboard` passed. The Chrome browser checks for `camera.pw.ts` and `recordings.pw.ts` passed 2 tests after fixing a CSS rule that overrode the preview's `hidden` attribute. Firmware golden vectors all passed. An earlier full Python run performed alongside mypy/Black had one timing-sensitive simulation recording assertion; the affected test and a standalone full 46-test run passed before the second integration.
+
+The Pi's running release remains at `e586891` and has not been changed or used for a physical motor test in this integration. The next software step is to deploy the reviewed camera code to a separate Pi release and visually inspect the red demo and recording flow with real footage. The red contour proposal cannot establish general balloon recognition. Mounted servo limits, model identity, supply, physical stop, and independent safety review remain physical gates.

@@ -159,6 +159,55 @@ def test_camera_config_rejects_unknown_properties_and_invalid_roi():
         ObservationSettings(camera_properties={"servo_speed": 100})
     with pytest.raises(ValueError, match="roi"):
         DetectorConfig(roi=(0.8, 0, 0.3, 1))
+    with pytest.raises(ValueError, match="red_contour_demo"):
+        ObservationSettings(
+            red_contour_demo=True,
+            model_path=Path("model.onnx"),
+            model_metadata_path=Path("metadata.json"),
+        )
+
+
+def test_opt_in_red_demo_tracks_only_round_red_candidate_in_roi(tmp_path):
+    runtime = ObservationRuntime(
+        ObservationSettings(data_dir=tmp_path, red_contour_demo=True),
+        capture=LatestCameraCapture(ScriptedSource(), retry_s=0.01),
+    )
+    runtime.update_config(DetectorConfig(roi=(0, 0, 0.5, 1)))
+    image = np.zeros((240, 320, 3), np.uint8)
+    cv2.circle(image, (80, 100), 22, (0, 0, 255), -1)
+    cv2.rectangle(image, (10, 10), (45, 45), (0, 0, 255), -1)
+    cv2.circle(image, (240, 100), 22, (0, 0, 255), -1)
+    status = runtime.process(CameraFrame(image, time.monotonic_ns(), sequence=1))
+    assert status["detector"]["health"] == "RED_CONTOUR_DEMO"
+    assert status["visual_state"] == "TRACKING"
+    assert len(status["detections"]) == 1
+    assert status["target"]["x_px"] == pytest.approx(80, abs=1)
+    assert status["target"]["y_px"] == pytest.approx(100, abs=1)
+    assert status["depth"]["range_m"] is None
+
+
+def test_typed_camera_clip_records_without_a_model(tmp_path):
+    source = ScriptedSource()
+    runtime = ObservationRuntime(
+        ObservationSettings(data_dir=tmp_path, freshness_ms=1000),
+        capture=LatestCameraCapture(source, retry_s=0.01),
+    )
+    with TestClient(create_app(runtime)) as client:
+        source.frames.append(CameraFrame(np.zeros((240, 320, 3), np.uint8), time.monotonic_ns()))
+        wait_until(lambda: runtime.status()["frame_id"] >= 1)
+        assert client.get("/recordings").status_code == 200
+        assert client.post("/api/sessions/start?clip_type=other").status_code == 422
+        started = client.post("/api/sessions/start?clip_type=balloon_motion")
+        assert started.status_code == 200
+        assert started.json()["clip_type"] == "balloon_motion"
+        runtime.process(
+            CameraFrame(np.zeros((240, 320, 3), np.uint8), time.monotonic_ns(), sequence=2)
+        )
+        stopped = client.post("/api/sessions/stop")
+        assert stopped.status_code == 200
+        assert stopped.json()["frame_count"] >= 1
+        assert stopped.json()["clip_type"] == "balloon_motion"
+        assert client.get("/api/sessions").json()[0]["clip_type"] == "balloon_motion"
 
 
 def test_tuning_waits_for_inflight_observation_before_reset(tmp_path):

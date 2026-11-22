@@ -12,7 +12,7 @@ from balloontrack.calibration_store import CalibrationStore
 from balloontrack.camera import CameraFrame, CameraSettings, LatestCameraCapture, UVCCameraSource
 from balloontrack.config import DetectorConfig, ObservationSettings
 from balloontrack.config_store import ConfigStore
-from balloontrack.perception import BalloonModel, Detection
+from balloontrack.perception import BalloonModel, Detection, RedContourDetector
 from balloontrack.recording import RecordedColorFrame, SessionStore
 from balloontrack.tracking import TrackEstimate, VisualSelection
 
@@ -44,7 +44,9 @@ class ObservationRuntime:
             settings.camera_reopen_s,
         )
         self.model_error: str | None = None
-        self.model = model
+        self.model: BalloonModel | RedContourDetector | None = model
+        if self.model is None and settings.red_contour_demo:
+            self.model = RedContourDetector()
         if (
             self.model is None
             and settings.model_path is not None
@@ -279,6 +281,21 @@ class ObservationRuntime:
                 annotated, label, (x, max(18, y - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2
             )
         for track_id, tracked_detection, estimate in tracks:
+            if (
+                state == "TRACKING"
+                and chosen is not None
+                and tracked_detection is chosen
+                and self.config.prediction_ms > 0
+            ):
+                height, width = annotated.shape[:2]
+                future_x = round(estimate.predicted_x_px)
+                future_y = round(estimate.predicted_y_px)
+                if 0 <= future_x < width and 0 <= future_y < height:
+                    current = (round(estimate.x_px), round(estimate.y_px))
+                    future = (future_x, future_y)
+                    forecast_color = (255, 110, 255)
+                    cv2.line(annotated, current, future, forecast_color, 2, cv2.LINE_AA)
+                    cv2.drawMarker(annotated, future, forecast_color, cv2.MARKER_DIAMOND, 16, 2)
             if tracked_detection is None:
                 position = (round(estimate.x_px), round(estimate.y_px))
                 cv2.drawMarker(annotated, position, (255, 140, 0), cv2.MARKER_CROSS, 18, 2)
@@ -291,7 +308,27 @@ class ObservationRuntime:
                     (255, 140, 0),
                     2,
                 )
-        if self.model is None:
+        if state == "TRACKING" and self.config.prediction_ms > 0:
+            cv2.putText(
+                annotated,
+                f"LOOK-AHEAD +{self.config.prediction_ms} ms",
+                (15, 53),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.5,
+                (255, 110, 255),
+                2,
+            )
+        if isinstance(self.model, RedContourDetector):
+            cv2.putText(
+                annotated,
+                "RED CONTOUR DEMO",
+                (15, 30),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.6,
+                (0, 180, 255),
+                2,
+            )
+        elif self.model is None:
             cv2.putText(annotated, state, (15, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 180, 255), 2)
         cv2.putText(
             annotated,
@@ -339,6 +376,8 @@ class ObservationRuntime:
         }
 
     def _detector_details(self) -> dict:
+        if isinstance(self.model, RedContourDetector):
+            return {"health": "RED_CONTOUR_DEMO", "backend": "OpenCV HSV and contours"}
         if self.model is None:
             return {
                 "health": "MODEL_ERROR" if self.model_error else "MODEL_MISSING",
@@ -379,6 +418,8 @@ class ObservationRuntime:
         status["camera"]["health"] = camera_health
         status["camera"]["error"] = camera_error
         status["detector"] = self._detector_details()
+        status["recording_id"] = self.store.active_id
+        status["recording_error"] = self.recording_error
         status["rates"] = {**status["rates"], "color_hz": round(capture_rate, 2)}
         status["receipt_age_ms"] = round(receipt_age, 2) if receipt_age is not None else None
         status["result_age_ms"] = round(result_age, 2) if result_age is not None else None
@@ -428,16 +469,22 @@ class ObservationRuntime:
             self.status_data["visual_state"] = "SEARCHING"
         return self.status()
 
-    def start_recording(self) -> dict:
-        self.recording_dropped = 0
-        self.recording_error = None
-        return self.store.start(
-            "camera", hashlib.sha256(self.config.model_dump_json().encode()).hexdigest()
-        )
+    def start_recording(self, *, clip_type: str | None = None) -> dict:
+        with self.process_lock:
+            self.record_queue.join()
+            session = self.store.start(
+                "camera",
+                hashlib.sha256(self.config.model_dump_json().encode()).hexdigest(),
+                clip_type=clip_type,
+            )
+            self.recording_dropped = 0
+            self.recording_error = None
+            return session
 
     def finish_recording(self) -> dict:
-        self.record_queue.join()
-        return self.store.stop(dropped_frames=self.recording_dropped)
+        with self.process_lock:
+            self.record_queue.join()
+            return self.store.stop(dropped_frames=self.recording_dropped)
 
     def replay_status(self) -> dict:
         raise ValueError("replay controls are unavailable in camera mode")

@@ -58,6 +58,47 @@ def detect_dark_balloon(frame_bgr: np.ndarray, config: DetectorConfig) -> Detect
     return DetectionResult(selected, mask, tuple(rejected))
 
 
+class RedContourDetector:
+    """Find rounded red regions for a controlled camera-only demo."""
+
+    def detect(self, image_bgr: np.ndarray, config: DetectorConfig) -> list[Detection]:
+        height, width = image_bgr.shape[:2]
+        roi_x, roi_y, roi_width, roi_height = config.roi or (0, 0, 1, 1)
+        left, top = int(roi_x * width), int(roi_y * height)
+        right = max(left + 1, round((roi_x + roi_width) * width))
+        bottom = max(top + 1, round((roi_y + roi_height) * height))
+        hsv = cv2.cvtColor(image_bgr[top:bottom, left:right], cv2.COLOR_BGR2HSV)
+        low_red = cv2.inRange(hsv, np.array([0, 90, 55]), np.array([12, 255, 255]))
+        high_red = cv2.inRange(hsv, np.array([165, 90, 55]), np.array([179, 255, 255]))
+        mask = cv2.bitwise_or(low_red, high_red)
+        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        detections: list[Detection] = []
+        for contour in contours:
+            x, y, box_width, box_height = cv2.boundingRect(contour)
+            if min(box_width, box_height) < config.min_visual_size_px:
+                continue
+            if min(box_width, box_height) / max(box_width, box_height) < 0.55:
+                continue
+            area = cv2.contourArea(contour)
+            perimeter = cv2.arcLength(contour, True)
+            if perimeter <= 0 or 4 * np.pi * area / perimeter**2 < 0.55:
+                continue
+            if area / (box_width * box_height) > 0.88:
+                continue
+            moments = cv2.moments(contour)
+            detections.append(
+                Detection(
+                    x_px=left + moments["m10"] / area,
+                    y_px=top + moments["m01"] / area,
+                    area_px=area,
+                    box_xywh=(float(left + x), float(top + y), float(box_width), float(box_height)),
+                )
+            )
+        return detections
+
+
 class BalloonModel:
     """OpenCV DNN adapter for an exported YOLOv8/11 ONNX xywh output."""
 

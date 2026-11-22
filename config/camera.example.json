@@ -8,6 +8,7 @@
   "camera_properties": {},
   "camera_reopen_s": 1,
   "freshness_ms": 1000,
+  "red_contour_demo": false,
   "model_path": null,
   "model_metadata_path": null,
   "data_dir": "data"

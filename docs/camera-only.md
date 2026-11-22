@@ -20,6 +20,8 @@ In `GET /api/status`, `receipt_to_preview_ms` measures the interval from host re
 
 ## Recognition and tracking
 
+Set `"red_contour_demo": true` in the local camera configuration for a controlled red-object demo with both model paths unset. It defaults to `false`. The detector uses OpenCV HSV and rounded contours and feeds the existing Kalman tracker. The preview and detector status identify the demo. Other rounded red objects may be detected; these proposals are not validated balloon recognition.
+
 No balloon-trained weights are present. With both model paths `null`, preview, recording, and diagnostics work, while the detector reports `MODEL_MISSING`. A generic COCO model is rejected by the required class mapping; sports ball and kite are not balloon labels. Do not use the simulator's dark-contour output as recognition evidence for camera footage.
 
 The supported integration contract is an Ultralytics YOLOv8/YOLO11 detection ONNX export with no graph NMS and one output of shape `(1, 4 + class_count, proposals)` or its transpose. Coordinates are input-image pixel `xywh` and per-class scores follow. The adapter letterboxes BGR camera frames to RGB float input scaled to 0–1, decodes the **balloon** class, maps clipped boxes through the crop/letterbox to original pixels, and performs overlap suppression. Verify the actual export shape against the model before use. A metadata file alongside the externally supplied ONNX file must contain, for example:
@@ -45,6 +47,8 @@ OpenCV Kalman filters use measured monotonic elapsed time. Detections receive vi
 Camera recordings use the existing sessions database and dataset review UI. New camera sessions use schema version 3: they save JPEGs and measured selected detections, with an empty depth-file sentinel and no depth artifacts. Older simulation/replay sessions retain schema version 2 and their depth files. The simulation detector comparison and legacy replay path are explicitly unavailable for camera-only recordings; this prevents a black-contour detector from being presented as balloon model output. Manual labeling remains useful for model evaluation. The current label schema records at most one reviewed box per frame, so it is insufficient to fully score scenes with multiple balloons without a future label schema change.
 
 ## Data and evaluation handoff
+
+Open `/recordings` on the camera dashboard for live preview and two recording presets. Use **Record balloon motion** or **Record empty scene**, then **Stop recording**. The preset is stored with each session in the configured data directory.
 
 Collect actual C270 footage from multiple sessions and locations, with consent and controlled backgrounds. Include different balloon colors, apparent sizes, shapes, backlighting, overcast skies, partial occlusion, and motion blur. Include negative footage with clouds, birds, aircraft, foliage, lamps, and balls. Split whole sessions/locations between training, validation, and held-out evaluation; adjacent video frames must not be randomly distributed across splits. Record camera mode, negotiated resolution/rate, lighting, labels, model hash, and sample counts. On held-out footage report per-condition precision, recall, and false positives with counts. Synthetic circles and mocked ONNX output only verify code geometry and lifecycle behavior. Benchmark actual inference throughput, receipt/result ages, and resource use on the actual Pi before claiming an FPS or field accuracy.
 

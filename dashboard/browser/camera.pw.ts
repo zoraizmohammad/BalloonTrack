@@ -16,6 +16,7 @@ test("camera visual lock clears after status transport loss", async ({ page }) =
   await page.route("**/api/config", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ schema_version: 1, threshold: 72, min_area_px: 350, max_area_px: 25000, prediction_ms: 120, score_threshold: 0.5, min_visual_size_px: 12, track_expiry_ms: 500, roi: null }) }));
   await page.route("**/api/preview/color", (route) => route.fulfill({ status: 404 }));
   await page.goto("/");
+  await expect(page.getByRole("link", { name: "Record camera clips" })).toBeVisible();
   await expect(page.getByText("#2 TRACKING")).toBeVisible();
   await expect(page.getByText("Unavailable").first()).toBeVisible();
   online = false;

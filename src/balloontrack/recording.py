@@ -38,6 +38,7 @@ class SessionStore:
         "calibration_profile_id",
         "calibration_hash",
         "code_commit",
+        "clip_type",
     )
 
     def __init__(self, root: Path, max_frames: int = 9000) -> None:
@@ -56,7 +57,7 @@ class SessionStore:
                     schema_version INTEGER NOT NULL DEFAULT 2,
                     dropped_frames INTEGER NOT NULL DEFAULT 0,
                     config_hash TEXT, calibration_profile_id TEXT,
-                    calibration_hash TEXT, code_commit TEXT
+                    calibration_hash TEXT, code_commit TEXT, clip_type TEXT
                 );
                 CREATE TABLE IF NOT EXISTS frames (
                     session_id TEXT NOT NULL, frame_id INTEGER NOT NULL, time_s REAL NOT NULL,
@@ -78,6 +79,7 @@ class SessionStore:
                 ("calibration_profile_id", "TEXT"),
                 ("calibration_hash", "TEXT"),
                 ("code_commit", "TEXT"),
+                ("clip_type", "TEXT"),
             ):
                 if name not in columns:
                     connection.execute(f"ALTER TABLE sessions ADD COLUMN {name} {definition}")
@@ -88,7 +90,7 @@ class SessionStore:
     def list_sessions(self) -> list[dict]:
         with self.lock, self._connect() as connection:
             rows = connection.execute(
-                "SELECT id, started_at, ended_at, frame_count, mode, schema_version, dropped_frames, config_hash, calibration_profile_id, calibration_hash, code_commit FROM sessions ORDER BY started_at DESC"
+                "SELECT id, started_at, ended_at, frame_count, mode, schema_version, dropped_frames, config_hash, calibration_profile_id, calibration_hash, code_commit, clip_type FROM sessions ORDER BY started_at DESC"
             ).fetchall()
         return [dict(zip(self.SESSION_KEYS, row)) for row in rows]
 
@@ -109,6 +111,8 @@ class SessionStore:
         calibration_profile_id: str | None = None,
         calibration_hash: str | None = None,
         code_commit: str | None = None,
+        *,
+        clip_type: str | None = None,
     ) -> dict:
         with self.lock:
             if self.active_id is not None:
@@ -119,7 +123,7 @@ class SessionStore:
             (self.root / session_id).mkdir()
             with self._connect() as connection:
                 connection.execute(
-                    "INSERT INTO sessions (id, started_at, mode, schema_version, config_hash, calibration_profile_id, calibration_hash, code_commit) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO sessions (id, started_at, mode, schema_version, config_hash, calibration_profile_id, calibration_hash, code_commit, clip_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         session_id,
                         started_at,
@@ -129,6 +133,7 @@ class SessionStore:
                         calibration_profile_id,
                         calibration_hash,
                         code_commit,
+                        clip_type,
                     ),
                 )
             self.active_id = session_id
@@ -144,6 +149,7 @@ class SessionStore:
             "calibration_profile_id": calibration_profile_id,
             "calibration_hash": calibration_hash,
             "code_commit": code_commit,
+            "clip_type": clip_type,
         }
 
     def stop(self, dropped_frames: int = 0) -> dict:
@@ -158,7 +164,7 @@ class SessionStore:
                     (ended_at, dropped_frames, session_id),
                 )
                 row = connection.execute(
-                    "SELECT id, started_at, ended_at, frame_count, mode, schema_version, dropped_frames, config_hash, calibration_profile_id, calibration_hash, code_commit FROM sessions WHERE id=?",
+                    "SELECT id, started_at, ended_at, frame_count, mode, schema_version, dropped_frames, config_hash, calibration_profile_id, calibration_hash, code_commit, clip_type FROM sessions WHERE id=?",
                     (session_id,),
                 ).fetchone()
             self.active_id = None

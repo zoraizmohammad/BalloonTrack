@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Camera recordings · BalloonTrack</title>
+  <style>
+    :root { color-scheme: dark; font: 100% system-ui; background: #11161c; color: #edf3f7; }
+    main { width: min(92%, 56rem); margin: 2rem auto; }
+    a { color: #86d6eb; }
+    img { display: block; width: 100%; max-width: 42rem; background: #090c10; }
+    img[hidden] { display: none; }
+    .controls { display: flex; flex-wrap: wrap; gap: .6rem; margin: 1rem 0; }
+    button { font: inherit; padding: .6rem .9rem; border-radius: .35rem; border: 1px solid #7196a6; background: #254759; color: inherit; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: default; }
+    #stop { background: #7a3036; }
+    #status { color: #a9dbeb; min-height: 1.5em; }
+    #error { color: #ffb4b9; }
+    li { margin: .4rem 0; }
+  </style>
+</head>
+<body>
+<main>
+  <a href="/">Back to dashboard</a>
+  <h1>Camera recordings</h1>
+  <p>For balloon motion, move the balloon across the frame, pause, and change direction. For the empty scene, keep the same view with the balloon out of frame. Record about 15 seconds of each.</p>
+  <div class="controls">
+    <button id="motion" disabled>Record balloon motion</button>
+    <button id="empty" disabled>Record empty scene</button>
+    <button id="stop" disabled>Stop recording</button>
+  </div>
+  <p id="status" role="status">Connecting to camera…</p>
+  <p id="error" role="alert" hidden></p>
+  <img id="preview" alt="Live camera preview" width="640" height="480" hidden>
+  <h2>Saved clips</h2>
+  <ul id="clips"><li>No clips yet.</li></ul>
+</main>
+<script type="module">
+  const motion = document.querySelector("#motion");
+  const empty = document.querySelector("#empty");
+  const stop = document.querySelector("#stop");
+  const status = document.querySelector("#status");
+  const error = document.querySelector("#error");
+  const preview = document.querySelector("#preview");
+  const clips = document.querySelector("#clips");
+  const names = { balloon_motion: "Balloon motion", empty_scene: "Empty scene" };
+  let busy = false;
+  let refreshing = false;
+  let revision = 0;
+  let cameraReady = false;
+  let activeId = null;
+
+  async function request(path, method = "GET") {
+    const response = await fetch(path, { method, cache: "no-store", signal: AbortSignal.timeout(5000) });
+    if (!response.ok) {
+      const result = await response.json().catch(() => ({}));
+      throw new Error(typeof result.detail === "string" ? result.detail : "Camera request failed.");
+    }
+    return response.json();
+  }
+
+  function controls() {
+    motion.disabled = empty.disabled = busy || !cameraReady || activeId !== null;
+    stop.disabled = busy || activeId === null;
+  }
+
+  function showError(message) {
+    error.textContent = message;
+    error.hidden = !message;
+  }
+
+  async function refresh() {
+    if (refreshing || busy) return;
+    refreshing = true;
+    const snapshot = revision;
+    try {
+      const [state, sessions] = await Promise.all([request("/api/status"), request("/api/sessions")]);
+      if (snapshot !== revision) return;
+      activeId = state.recording_id;
+      cameraReady = state.camera?.health === "OK" && !["STALE", "NO_CAMERA"].includes(state.visual_state);
+      if (cameraReady && preview.hidden) {
+        preview.hidden = false;
+        preview.src = "/api/preview/color";
+      } else if (!cameraReady && !preview.hidden) {
+        preview.removeAttribute("src");
+        preview.hidden = true;
+      }
+      const active = sessions.find((session) => session.id === activeId);
+      status.textContent = activeId
+        ? `Recording ${names[active?.clip_type] ?? "camera clip"} · ${active?.frame_count ?? 0} frames`
+        : cameraReady ? "Ready to record" : "Waiting for the camera";
+      if (state.recording_error) showError(state.recording_error);
+      const saved = sessions.filter((session) => session.clip_type && session.ended_at);
+      clips.replaceChildren(...(saved.length ? saved : [null]).map((session) => {
+        const item = document.createElement("li");
+        item.textContent = session
+          ? `${names[session.clip_type]} · ${session.frame_count} frames · ${new Date(session.started_at).toLocaleString()}`
+          : "No clips yet.";
+        return item;
+      }));
+    } catch (failure) {
+      if (snapshot !== revision) return;
+      cameraReady = false;
+      preview.removeAttribute("src");
+      preview.hidden = true;
+      status.textContent = "Camera connection unavailable";
+      showError(failure.message);
+    } finally {
+      refreshing = false;
+      controls();
+    }
+  }
+
+  async function record(path, stopping = false) {
+    if (busy) return;
+    busy = true;
+    revision += 1;
+    controls();
+    showError("");
+    status.textContent = stopping ? "Saving clip…" : "Starting recording…";
+    try {
+      const session = await request(path, "POST");
+      activeId = stopping ? null : session.id;
+    } catch (failure) {
+      showError(failure.message);
+    } finally {
+      busy = false;
+      controls();
+      void refresh();
+    }
+  }
+
+  motion.onclick = () => record("/api/sessions/start?clip_type=balloon_motion");
+  empty.onclick = () => record("/api/sessions/start?clip_type=empty_scene");
+  stop.onclick = () => record("/api/sessions/stop", true);
+  void refresh();
+  setInterval(refresh, 1000);
+</script>
+</body>
+</html>

@@ -119,8 +119,16 @@ def create_app(runtime: Runtime | ObservationRuntime | None = None) -> FastAPI:
         return owned_runtime.store.list_sessions()
 
     @app.post("/api/sessions/start")
-    def start_session() -> dict:
+    def start_session(clip_type: Literal["balloon_motion", "empty_scene"] | None = None) -> dict:
         try:
+            if clip_type is not None:
+                from balloontrack.observation import ObservationRuntime
+
+                if not isinstance(owned_runtime, ObservationRuntime):
+                    raise ValueError("typed clips require camera mode")
+                if owned_runtime.status()["visual_state"] in ("NO_CAMERA", "STALE"):
+                    raise ValueError("wait for a live camera preview before recording")
+                return owned_runtime.start_recording(clip_type=clip_type)
             return owned_runtime.start_recording()
         except ValueError as error:
             raise HTTPException(status_code=409, detail=str(error)) from error
@@ -244,7 +252,17 @@ def create_app(runtime: Runtime | ObservationRuntime | None = None) -> FastAPI:
 
         return StreamingResponse(frames(), media_type="multipart/x-mixed-replace; boundary=frame")
 
-    built_dashboard = Path(__file__).resolve().parents[2] / "dashboard" / "dist"
+    dashboard_root = Path(__file__).resolve().parents[2] / "dashboard"
+
+    @app.get("/recordings", include_in_schema=False)
+    def camera_recordings() -> FileResponse:
+        if owned_runtime.mode != "camera":
+            raise HTTPException(status_code=404, detail="camera mode required")
+        return FileResponse(
+            dashboard_root / "recordings.html", headers={"Cache-Control": "no-store"}
+        )
+
+    built_dashboard = dashboard_root / "dist"
     if built_dashboard.is_dir():
         app.mount("/assets", StaticFiles(directory=built_dashboard / "assets"), name="assets")
 

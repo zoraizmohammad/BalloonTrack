@@ -65,6 +65,7 @@ class ObservationSettings(BaseModel):
     camera_properties: dict[str, float] = Field(default_factory=dict)
     camera_reopen_s: float = Field(default=1, ge=0.1, le=30)
     freshness_ms: int = Field(default=1000, ge=100, le=10000)
+    red_contour_demo: bool = False
     model_path: Path | None = None
     model_metadata_path: Path | None = None
     data_dir: Path = Path("data")
@@ -73,6 +74,8 @@ class ObservationSettings(BaseModel):
     def validate_model_paths(self) -> ObservationSettings:
         if (self.model_path is None) != (self.model_metadata_path is None):
             raise ValueError("model_path and model_metadata_path must be set together")
+        if self.red_contour_demo and self.model_path is not None:
+            raise ValueError("red_contour_demo requires model paths to be unset")
         if isinstance(self.camera_device, str) and not self.camera_device.strip():
             raise ValueError("camera_device must be a device path, index, or auto")
         allowed = {

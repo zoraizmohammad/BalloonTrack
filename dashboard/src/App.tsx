@@ -155,7 +155,7 @@ function CameraLive({ status, connected }: { status: Status; connected: boolean 
   const fresh = connected && status.camera?.health === "OK" && state !== "STALE";
   const target = fresh ? status.target : null;
   return <>
-    <div className="section-title"><div><p className="eyebrow">Observation only</p><h1>Live camera</h1><p>Visual tracking within the fixed camera field of view. No mechanical output is connected.</p></div><strong className="mode-badge camera">{state}</strong></div>
+    <div className="section-title"><div><p className="eyebrow">Observation only</p><h1>Live camera</h1><p>Visual tracking within the fixed camera field of view. No mechanical output is connected.</p><a href="/recordings">Record camera clips</a></div><strong className="mode-badge camera">{state}</strong></div>
     <div className="preview-grid camera-preview-grid"><Preview kind="color" label="RGB camera" connected={fresh} /></div>
     <div className="metrics-grid">
       <Metric label="Capture" value={fixed(status.rates.color_hz)} unit="Hz" />
@@ -173,6 +173,7 @@ function CameraLive({ status, connected }: { status: Status; connected: boolean 
       </section>
       <section className="panel"><div className="panel-heading"><h2>Camera and model</h2></div><dl className="data-list"><div><dt>Camera</dt><dd>{status.camera?.health ?? "NO_CAMERA"}</dd></div><div><dt>Device</dt><dd>{status.camera?.source ?? "Unavailable"}</dd></div><div><dt>Backend</dt><dd>{status.camera?.backend ?? "Unavailable"}</dd></div><div><dt>Resolution</dt><dd>{status.camera?.width_px && status.camera?.height_px ? `${status.camera.width_px} × ${status.camera.height_px}` : "Unavailable"}</dd></div><div><dt>Requested / reported FPS</dt><dd>{fixed(status.camera?.requested_fps)} / {fixed(status.camera?.reported_fps)}</dd></div><div><dt>Detector</dt><dd>{status.detector?.health ?? "MODEL_MISSING"}</dd></div><div><dt>Read failures</dt><dd>{status.camera?.dropped_reads ?? 0}</dd></div></dl>
         {status.detector?.health === "MODEL_MISSING" && <p className="caution">No verified balloon weights are configured. Camera preview remains available; visual recognition is inactive.</p>}
+        {status.detector?.health === "RED_CONTOUR_DEMO" && <p className="caution">Red contour demo only. Its boxes are color-based proposals, not validated balloon recognition.</p>}
         <p className="panel-note">Actual frame: {status.camera?.frame_width_px && status.camera?.frame_height_px ? `${status.camera.frame_width_px} × ${status.camera.frame_height_px}` : "Unavailable"} px. Backend readback is shown above; they may differ.</p>
         {!!Object.keys(status.camera?.requested_properties ?? {}).length && <p className="panel-note">Camera properties requested: {JSON.stringify(status.camera?.requested_properties)}; read back: {JSON.stringify(status.camera?.reported_properties)}. A successful set call does not establish the actual exposure or latency.</p>}
         {status.camera?.error && <p className="caution">{status.camera.error}</p>}
