@@ -196,6 +196,7 @@ def test_typed_camera_clip_records_without_a_model(tmp_path):
         source.frames.append(CameraFrame(np.zeros((240, 320, 3), np.uint8), time.monotonic_ns()))
         wait_until(lambda: runtime.status()["frame_id"] >= 1)
         assert client.get("/recordings").status_code == 200
+        assert client.get("/console").status_code == 404
         assert client.post("/api/sessions/start?clip_type=other").status_code == 422
         started = client.post("/api/sessions/start?clip_type=balloon_motion")
         assert started.status_code == 200

@@ -625,7 +625,10 @@ export function App() {
     <div className="app-shell">
       <aside className="sidebar">
         <div className="brand"><div className="brand-mark">BT</div><div><strong>BalloonTrack</strong><span>Engineering console</span></div></div>
-        <nav aria-label="Main navigation">{pages.map((item) => <button key={item.id} className={page === item.id ? "nav-item active" : "nav-item"} onClick={() => setPage(item.id)}><span className="nav-dot" />{item.label}</button>)}</nav>
+        <nav aria-label="Main navigation">
+          {pages.map((item) => <button key={item.id} className={page === item.id ? "nav-item active" : "nav-item"} onClick={() => setPage(item.id)}><span className="nav-dot" />{item.label}</button>)}
+          {mode === "simulation" && <a className="nav-item" href="/console"><span className="nav-dot" />Simulation console</a>}
+        </nav>
         <div className="sidebar-foot"><span className="foot-label">Operation mode</span><strong className={`mode-badge ${mode}`}>{mode}</strong><span>Physical outputs remain disabled until hardware validation.</span></div>
       </aside>
       <main className="main-content">

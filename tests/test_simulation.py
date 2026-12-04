@@ -59,6 +59,15 @@ def test_tracker_reacquires_after_occlusion_without_runaway_prediction() -> None
     )
 
 
+def test_merged_console_uses_simulation_host(tmp_path: Path) -> None:
+    with TestClient(create_app(Runtime(data_dir=tmp_path))) as client:
+        page = client.get("/console")
+        assert page.status_code == 200
+        assert "BalloonTrack Console" in page.text
+        assert "Synthetic RGB preview" in page.text
+        assert client.get("/api/state").status_code == 404
+
+
 def test_api_config_stop_record_and_replay(tmp_path: Path) -> None:
     runtime = Runtime(data_dir=tmp_path)
     with TestClient(create_app(runtime)) as client:

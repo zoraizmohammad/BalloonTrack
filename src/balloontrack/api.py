@@ -262,6 +262,13 @@ def create_app(runtime: Runtime | ObservationRuntime | None = None) -> FastAPI:
             dashboard_root / "recordings.html", headers={"Cache-Control": "no-store"}
         )
 
+    @app.get("/console", include_in_schema=False)
+    def simulation_console() -> FileResponse:
+        console_page = dashboard_root.parent / "turret" / "static" / "index.html"
+        if owned_runtime.mode != "simulation" or not console_page.is_file():
+            raise HTTPException(status_code=404, detail="simulation console unavailable")
+        return FileResponse(console_page, headers={"Cache-Control": "no-store"})
+
     built_dashboard = dashboard_root / "dist"
     if built_dashboard.is_dir():
         app.mount("/assets", StaticFiles(directory=built_dashboard / "assets"), name="assets")

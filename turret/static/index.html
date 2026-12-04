@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BalloonTrack Turret</title>
+<script>
+  if (location.pathname === "/console") {
+    document.documentElement.dataset.view = "simulation";
+    document.title = "BalloonTrack Console · Simulation";
+  }
+</script>
 <style>
   :root {
     --bg: #101214; --panel: #181b1f; --line: #2a2f35; --text: #e6e8ea; --dim: #8a929b;
@@ -58,10 +64,20 @@
   #toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: #3a1214;
            border: 1px solid var(--bad); color: #ffd7d5; padding: 8px 14px; border-radius: 8px; display: none; }
   kbd { border: 1px solid #39414a; border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font-size: 11px; }
+  [hidden], html:not([data-view="simulation"]) [data-simulation-only],
+  html[data-view="simulation"] [data-hardware-only] { display: none !important; }
+  html[data-view="simulation"] .video img { object-fit: contain; }
+  .panel-heading { display: flex; align-items: baseline; justify-content: space-between;
+                   gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .panel-heading h2 { margin: 0; }
+  .dashboard-link { color: var(--accent); margin-left: auto; }
+  .readings { display: grid; grid-template-columns: 1fr auto; gap: 9px 16px; margin: 0; }
+  .readings dt { color: var(--dim); }
+  .readings dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 </style>
 </head>
 <body>
-<header>
+<header data-hardware-only>
   <h1>BalloonTrack Turret</h1>
   <span id="chip-bus" class="chip">servo bus</span>
   <span id="chip-yaw" class="chip">yaw</span>
@@ -70,26 +86,37 @@
   <span id="chip-target" class="chip">target</span>
   <span id="chip-fire" class="chip">fire GPIO</span>
 </header>
+<header data-simulation-only>
+  <h1>BalloonTrack Console</h1>
+  <span class="chip">Simulation</span>
+  <span id="sim-connection" class="chip" role="status">Connecting</span>
+  <a class="dashboard-link" href="/">Research dashboard</a>
+</header>
 
 <main>
   <div class="stack">
     <div class="panel">
+      <div class="panel-heading" data-simulation-only>
+        <h2>Synthetic RGB preview</h2>
+        <span class="mono" id="sim-frame">—</span>
+      </div>
       <div id="video" class="video">
         <div class="msg" id="video-msg">Connecting to camera…</div>
         <img id="feed" alt="">
-        <canvas id="overlay"></canvas>
+        <canvas id="overlay" data-hardware-only></canvas>
       </div>
-      <div class="row" style="margin-top:10px">
+      <div class="row" style="margin-top:10px" data-hardware-only>
         <button id="btn-track">Tracking: OFF</button>
         <button id="btn-aimpick">Set aim point (click video)</button>
         <button id="btn-center">Center both</button>
         <span class="note mono" id="target-info"></span>
       </div>
-      <p class="note">Keys: <kbd>←</kbd><kbd>→</kbd> yaw, <kbd>↑</kbd><kbd>↓</kbd> pitch (<kbd>Shift</kbd> = big step),
+      <p class="note" data-hardware-only>Keys: <kbd>←</kbd><kbd>→</kbd> yaw, <kbd>↑</kbd><kbd>↓</kbd> pitch (<kbd>Shift</kbd> = big step),
         <kbd>T</kbd> tracking, <kbd>Space</kbd> or <kbd>Esc</kbd> E-STOP.</p>
+      <p class="note" data-simulation-only>The yellow ring marks the detected centroid. The blue cross marks the Kalman prediction.</p>
     </div>
 
-    <div class="panel">
+    <div class="panel" data-hardware-only>
       <h2>Tracking tuning</h2>
       <div class="row">
         <label class="field">Gain (counts/px)<input type="number" id="kp" step="0.05" min="0" max="3"></label>
@@ -104,7 +131,7 @@
     </div>
   </div>
 
-  <div class="stack">
+  <div class="stack" data-hardware-only>
     <div class="panel">
       <button id="btn-estop" class="estop">E-STOP</button>
       <div class="row" style="margin-top:8px">
@@ -132,6 +159,24 @@
         The arm switches off after 60 s, on E-stop, or if this page stops talking to the Pi.</p>
     </div>
   </div>
+  <aside class="stack" data-simulation-only>
+    <section class="panel">
+      <h2>Image-space track</h2>
+      <dl class="readings">
+        <dt>State</dt><dd id="sim-track">—</dd>
+        <dt>Measured centroid</dt><dd id="sim-measured" class="mono">—</dd>
+        <dt>Kalman prediction</dt><dd id="sim-predicted" class="mono">—</dd>
+        <dt>Position uncertainty</dt><dd id="sim-uncertainty" class="mono">—</dd>
+      </dl>
+    </section>
+    <section class="panel">
+      <h2>Source diagnostics</h2>
+      <dl class="readings">
+        <dt>Source</dt><dd>Seeded RGB scene</dd>
+        <dt>Processing rate</dt><dd id="sim-rate" class="mono">—</dd>
+      </dl>
+    </section>
+  </aside>
 </main>
 <div id="toast"></div>
 
@@ -162,6 +207,7 @@
 
 <script>
 const $ = (s, el = document) => el.querySelector(s);
+const isSimulation = document.documentElement.dataset.view === "simulation";
 let S = null;            // last state
 let aimPick = false;
 let sliderDrag = {};     // axis -> true while user is dragging
@@ -182,27 +228,29 @@ async function api(path, body) {
 
 // ---------- axis cards
 const axisEls = {};
-for (const name of ["yaw", "pitch"]) {
-  const el = $("#axis-tpl").content.firstElementChild.cloneNode(true);
-  $(".name", el).textContent = name.toUpperCase();
-  el.querySelectorAll("[data-d]").forEach(b =>
-    b.onclick = () => api("/api/move", { axis: name, delta: +b.dataset.d }).catch(() => {}));
-  $(".torque", el).onclick = () => api("/api/torque", { axis: name, on: !S.axes[name].torque }).catch(() => {});
-  $(".setmin", el).onclick = () => api("/api/limits", { axis: name, which: "min" }).catch(() => {});
-  $(".setmax", el).onclick = () => api("/api/limits", { axis: name, which: "max" }).catch(() => {});
-  $(".clearlim", el).onclick = () => api("/api/limits", { axis: name, which: "clear" }).catch(() => {});
-  $(".invert", el).onchange = e => api("/api/invert", { axis: name, invert: e.target.checked }).catch(() => {});
-  const sl = $(".slider", el);
-  sl.onpointerdown = () => (sliderDrag[name] = true);
-  sl.onpointerup = sl.onpointercancel = () => (sliderDrag[name] = false);
-  let pending = null;
-  sl.oninput = () => {            // throttle to ~20 Hz while dragging
-    if (pending) return;
-    pending = setTimeout(() => { pending = null;
-      api("/api/move", { axis: name, counts: +sl.value }).catch(() => {}); }, 50);
-  };
-  $("#axes").appendChild(el);
-  axisEls[name] = el;
+if (!isSimulation) {
+  for (const name of ["yaw", "pitch"]) {
+    const el = $("#axis-tpl").content.firstElementChild.cloneNode(true);
+    $(".name", el).textContent = name.toUpperCase();
+    el.querySelectorAll("[data-d]").forEach(b =>
+      b.onclick = () => api("/api/move", { axis: name, delta: +b.dataset.d }).catch(() => {}));
+    $(".torque", el).onclick = () => api("/api/torque", { axis: name, on: !S.axes[name].torque }).catch(() => {});
+    $(".setmin", el).onclick = () => api("/api/limits", { axis: name, which: "min" }).catch(() => {});
+    $(".setmax", el).onclick = () => api("/api/limits", { axis: name, which: "max" }).catch(() => {});
+    $(".clearlim", el).onclick = () => api("/api/limits", { axis: name, which: "clear" }).catch(() => {});
+    $(".invert", el).onchange = e => api("/api/invert", { axis: name, invert: e.target.checked }).catch(() => {});
+    const sl = $(".slider", el);
+    sl.onpointerdown = () => (sliderDrag[name] = true);
+    sl.onpointerup = sl.onpointercancel = () => (sliderDrag[name] = false);
+    let pending = null;
+    sl.oninput = () => {            // throttle to ~20 Hz while dragging
+      if (pending) return;
+      pending = setTimeout(() => { pending = null;
+        api("/api/move", { axis: name, counts: +sl.value }).catch(() => {}); }, 50);
+    };
+    $("#axes").appendChild(el);
+    axisEls[name] = el;
+  }
 }
 
 function setChip(id, cls, text) { const c = $(id); c.className = "chip " + cls; c.textContent = text; }
@@ -280,9 +328,14 @@ function render(s) {
 
 // ---------- video + overlay
 const feed = $("#feed"), canvas = $("#overlay"), ctx = canvas.getContext("2d");
-function startFeed() { feed.src = "/video?t=" + Date.now(); }
+const feedPath = isSimulation ? "/api/preview/color" : "/video";
+if (isSimulation) {
+  feed.alt = "Synthetic RGB preview with tracking overlays";
+  $("#video-msg").textContent = "Waiting for a synthetic frame…";
+}
+function startFeed() { feed.src = feedPath + "?t=" + Date.now(); }
 feed.onload = () => ($("#video-msg").hidden = true);
-feed.onerror = () => { $("#video-msg").hidden = false; $("#video-msg").textContent = "Camera feed unavailable — retrying…";
+feed.onerror = () => { $("#video-msg").hidden = false; $("#video-msg").textContent = "Video unavailable. Retrying…";
                        setTimeout(startFeed, 2000); };
 startFeed();
 
@@ -310,41 +363,43 @@ function drawOverlay() {
     }
   }
 }
-window.addEventListener("resize", drawOverlay);
+if (!isSimulation) {
+  window.addEventListener("resize", drawOverlay);
 
-canvas.addEventListener("click", e => {
-  if (!aimPick || !S) return;
-  const r = canvas.getBoundingClientRect();
-  const x = Math.round((e.clientX - r.left) / r.width * S.camera.w);
-  const y = Math.round((e.clientY - r.top) / r.height * S.camera.h);
-  aimPick = false; $("#video").classList.remove("aiming"); $("#btn-aimpick").classList.remove("on");
-  api("/api/track/params", { aim_x_px: x, aim_y_px: y }).catch(() => {});
-});
+  canvas.addEventListener("click", e => {
+    if (!aimPick || !S) return;
+    const r = canvas.getBoundingClientRect();
+    const x = Math.round((e.clientX - r.left) / r.width * S.camera.w);
+    const y = Math.round((e.clientY - r.top) / r.height * S.camera.h);
+    aimPick = false; $("#video").classList.remove("aiming"); $("#btn-aimpick").classList.remove("on");
+    api("/api/track/params", { aim_x_px: x, aim_y_px: y }).catch(() => {});
+  });
 
-// ---------- buttons
-$("#btn-track").onclick = () => api("/api/track", { on: !S.tracking }).catch(() => {});
-$("#btn-aimpick").onclick = () => { aimPick = !aimPick; $("#video").classList.toggle("aiming", aimPick);
-                                    $("#btn-aimpick").classList.toggle("on", aimPick); };
-$("#btn-center").onclick = () => api("/api/center").catch(() => {});
-$("#btn-trackparams").onclick = () => api("/api/track/params", Object.fromEntries(
-  ["kp", "deadband_px", "max_step", "aim_x_px", "aim_y_px"].map(k => [k, +$("#" + k).value]))).catch(() => {});
-$("#btn-estop").onclick = () => api("/api/estop").catch(() => {});
-$("#btn-estop-clear").onclick = () => api("/api/estop/clear").catch(() => {});
-$("#btn-torque-all-on").onclick = () => api("/api/torque", { axis: "all", on: true }).catch(() => {});
-$("#btn-torque-all-off").onclick = () => api("/api/torque", { axis: "all", on: false }).catch(() => {});
-$("#btn-arm").onclick = () => api("/api/fire/arm", { on: !S.fire.armed }).catch(() => {});
-$("#btn-fire").onclick = () => api("/api/fire").catch(() => {});
-$("#btn-fireparams").onclick = () => api("/api/fire/params",
-  { pulse_ms: +$("#pulse_ms").value, cooldown_ms: +$("#cooldown_ms").value }).catch(() => {});
+  // ---------- buttons
+  $("#btn-track").onclick = () => api("/api/track", { on: !S.tracking }).catch(() => {});
+  $("#btn-aimpick").onclick = () => { aimPick = !aimPick; $("#video").classList.toggle("aiming", aimPick);
+                                      $("#btn-aimpick").classList.toggle("on", aimPick); };
+  $("#btn-center").onclick = () => api("/api/center").catch(() => {});
+  $("#btn-trackparams").onclick = () => api("/api/track/params", Object.fromEntries(
+    ["kp", "deadband_px", "max_step", "aim_x_px", "aim_y_px"].map(k => [k, +$("#" + k).value]))).catch(() => {});
+  $("#btn-estop").onclick = () => api("/api/estop").catch(() => {});
+  $("#btn-estop-clear").onclick = () => api("/api/estop/clear").catch(() => {});
+  $("#btn-torque-all-on").onclick = () => api("/api/torque", { axis: "all", on: true }).catch(() => {});
+  $("#btn-torque-all-off").onclick = () => api("/api/torque", { axis: "all", on: false }).catch(() => {});
+  $("#btn-arm").onclick = () => api("/api/fire/arm", { on: !S.fire.armed }).catch(() => {});
+  $("#btn-fire").onclick = () => api("/api/fire").catch(() => {});
+  $("#btn-fireparams").onclick = () => api("/api/fire/params",
+    { pulse_ms: +$("#pulse_ms").value, cooldown_ms: +$("#cooldown_ms").value }).catch(() => {});
 
-document.addEventListener("keydown", e => {
-  if (e.target.tagName === "INPUT") return;
-  if (e.key === " " || e.key === "Escape") { e.preventDefault(); api("/api/estop").catch(() => {}); return; }
-  if (e.key === "t" || e.key === "T") { api("/api/track", { on: !S.tracking }).catch(() => {}); return; }
-  const step = e.shiftKey ? 50 : 10;
-  const map = { ArrowLeft: ["yaw", -step], ArrowRight: ["yaw", step], ArrowUp: ["pitch", -step], ArrowDown: ["pitch", step] };
-  if (map[e.key]) { e.preventDefault(); api("/api/move", { axis: map[e.key][0], delta: map[e.key][1] }).catch(() => {}); }
-});
+  document.addEventListener("keydown", e => {
+    if (e.target.tagName === "INPUT") return;
+    if (e.key === " " || e.key === "Escape") { e.preventDefault(); api("/api/estop").catch(() => {}); return; }
+    if (e.key === "t" || e.key === "T") { api("/api/track", { on: !S.tracking }).catch(() => {}); return; }
+    const step = e.shiftKey ? 50 : 10;
+    const map = { ArrowLeft: ["yaw", -step], ArrowRight: ["yaw", step], ArrowUp: ["pitch", -step], ArrowDown: ["pitch", step] };
+    if (map[e.key]) { e.preventDefault(); api("/api/move", { axis: map[e.key][0], delta: map[e.key][1] }).catch(() => {}); }
+  });
+}
 
 // ---------- state poll (also the server's "page alive" heartbeat)
 async function poll() {
@@ -352,7 +407,45 @@ async function poll() {
   catch { setChip("#chip-bus", "bad", "turret server unreachable"); }
   setTimeout(poll, 200);
 }
-poll();
+
+function formatReading(value, unit) {
+  return Number.isFinite(value) ? `${value.toFixed(1)} ${unit}` : "—";
+}
+
+function formatPosition(x, y) {
+  return Number.isFinite(x) && Number.isFinite(y) ? `${x.toFixed(1)}, ${y.toFixed(1)} px` : "—";
+}
+
+function renderSimulation(status) {
+  const target = status?.target;
+  $("#sim-frame").textContent = status?.frame_id ? `Status frame #${status.frame_id}` : "—";
+  $("#sim-track").textContent = target?.track_state ?? (status?.frame_id ? "No detection" : "—");
+  $("#sim-measured").textContent = formatPosition(target?.x_px, target?.y_px);
+  $("#sim-predicted").textContent = formatPosition(target?.predicted_x_px, target?.predicted_y_px);
+  $("#sim-uncertainty").textContent = formatReading(target?.uncertainty_px, "px");
+  $("#sim-rate").textContent = formatReading(status?.rates?.processed_hz, "Hz");
+}
+
+async function pollSimulation() {
+  try {
+    const response = await fetch("/api/status", { cache: "no-store", signal: AbortSignal.timeout(2000) });
+    if (!response.ok) throw new Error("Status unavailable");
+    const status = await response.json();
+    if (status.mode !== "simulation") throw new Error("Simulation unavailable");
+    setChip("#sim-connection", "ok", "Simulator connected");
+    renderSimulation(status);
+  } catch {
+    setChip("#sim-connection", "bad", "Simulator disconnected");
+    renderSimulation(null);
+  }
+  setTimeout(pollSimulation, 500);
+}
+
+if (isSimulation) {
+  pollSimulation();
+} else {
+  poll();
+}
 </script>
 </body>
 </html>

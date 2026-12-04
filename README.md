@@ -10,17 +10,17 @@
 
 **Project team** · Sulaiman Khydyr uulu, Ananya Agrawal, and Mohammad Zoraiz
 
-[Run the simulator](#run-the-simulator) · [System architecture](#system-architecture) · [Mathematical methods](#mathematical-methods) · [Evaluation](#evaluation) · [Repository map](#repository-map)
+[Run the simulator](#run-the-simulator) · [Dashboard views](#dashboard-views) · [System architecture](#system-architecture) · [Mathematical methods](#mathematical-methods) · [Evaluation](#evaluation) · [Repository map](#repository-map)
 
 ## Abstract
 
-BalloonTrack measures and predicts the image position of a moving balloon. The simulator generates a seeded RGB scene and an independent synthetic depth stream. A contour detector proposes a centroid, and a constant-velocity Kalman filter estimates position and velocity. A browser dashboard streams the observations, records sessions, supports manual annotation, and compares three image-space tracking baselines. A separate Raspberry Pi camera profile supports RGB preview, recording, and optional ONNX inference within a fixed field of view.
+BalloonTrack measures and predicts the image position of a moving balloon. The simulator generates a seeded RGB scene and an independent synthetic depth stream. A contour detector proposes a centroid, and a constant-velocity Kalman filter estimates position and velocity. The research dashboard streams observations and supports recording, annotation, and baseline comparisons. The dark simulation console from the merged branch provides a focused view of the RGB stream and live tracking. A separate Raspberry Pi camera profile supports RGB preview, recording, and optional ONNX inference within a fixed field of view.
 
 In a 450-frame synthetic run with a 120 ms prediction horizon, the median future-position errors on the same 432 frames were **12.52 px** for the latest centroid, **23.04 px** for the filtered current position, and **18.04 px** for the Kalman extrapolation. The simulator and camera profile use software-only and observation-only workflows, respectively. Field recognition and metric range remain unvalidated.
 
-![Live BalloonTrack simulation with RGB and independent depth previews, centroid overlay, prediction, and runtime diagnostics](dashboard/screenshots/live-simulator.png)
+![BalloonTrack dark simulation console with live RGB, a yellow centroid, a blue prediction marker, and tracking diagnostics](dashboard/screenshots/simulation-console.png)
 
-*Figure 1. Local simulation. The yellow ring marks the detected RGB centroid and the blue cross marks the Kalman prediction. Depth is shown in its own sensor coordinates.*
+*Figure 1. The merged console layout running on the seeded simulator. The yellow ring marks the detected RGB centroid and the blue cross marks the Kalman prediction.*
 
 ## Run the simulator
 
@@ -33,7 +33,9 @@ make setup
 make demo
 ```
 
-Open **<http://127.0.0.1:8000>**. The **Live** view should show a moving dark ellipse, an independent depth preview, and centroid and prediction overlays. The status readout shows the host processing rate. Press **Ctrl+C** in the terminal to end the server.
+Open **<http://127.0.0.1:8000>**. Choose **Simulation console** in the sidebar to open the dark view. Press **Ctrl+C** in the terminal to end the server.
+
+For an existing checkout with dependencies installed, run `git pull --ff-only origin main`, then `make build` and `make demo` from the repository root.
 
 <details>
 <summary>Windows PowerShell setup</summary>
@@ -46,6 +48,24 @@ npm.cmd --prefix dashboard ci
 npm.cmd --prefix dashboard run build
 & .\.venv\Scripts\python.exe -m balloontrack.cli demo
 ```
+
+</details>
+
+## Dashboard views
+
+| View | Local URL | What it shows |
+| --- | --- | --- |
+| **Research dashboard** | <http://127.0.0.1:8000/> | Live RGB and independent depth, calibration and tuning, recorded sessions, replay, and dataset evaluation |
+| **Simulation console** | <http://127.0.0.1:8000/console> | The merged dark layout with annotated RGB, measured centroid, Kalman prediction, position uncertainty, and processing rate |
+
+The simulation console is a read-only view served by the same FastAPI process. It streams the simulator's annotated JPEGs from `/api/preview/color` and polls `/api/status` for telemetry. The status frame number belongs to the telemetry sample. Each JPEG carries its own frame number and overlays. Use **Research dashboard** in the console header to return to recording and evaluation. [Merged console source](turret/static/index.html) · [Host API](src/balloontrack/api.py)
+
+<details>
+<summary>Research dashboard screenshot</summary>
+
+![Research dashboard with color and independent depth previews and a Simulation console link in the sidebar](dashboard/screenshots/live-simulator.png)
+
+*Figure 2. The research dashboard displays synthetic depth in its own sensor coordinates.*
 
 </details>
 
@@ -66,11 +86,12 @@ flowchart LR
     Store --> Review["Labels and baseline evaluation"]
     Review --> Host
     Host --> Dashboard["React dashboard"]
+    Host --> Console["Dark simulation console"]
 ```
 
 | Mode | Input and processing | Dashboard and data |
 | --- | --- | --- |
-| **Simulation** | Reproducible RGB and depth scenes, dark-contour detection, single-target filtering, and an in-memory controller protocol | Live overlays, simulated controller state, recording, tuning, and diagnostics |
+| **Simulation** | Reproducible RGB and depth scenes, dark-contour detection, single-target filtering, and an in-memory controller protocol | Research dashboard and dark console. Live overlays, simulated controller state, recording, tuning, and diagnostics. |
 | **Replay** | Recorded simulation frames and original source timestamps, processed again through the simulation detector and filter | Pause, play, seek, and 0.25×–2× speed. Tracking uses source time at every speed. |
 | **Camera** | Latest frame from one USB/UVC RGB camera, optional ONNX inference or red-contour proposals, and visual track IDs | Annotated RGB preview, camera diagnostics, console status, and color-only recording. Range is unavailable. |
 
@@ -267,7 +288,7 @@ make lint
 make build
 ```
 
-The local verification run passed 49 Python tests, 8 dashboard unit tests, shared firmware protocol vectors, Python and TypeScript checks, and the dashboard production build. Chromium displayed both live previews and exercised recording, review, annotation, comparison, CSV export, and replay playback and seeking. The recorded smoke-test session contained 30 frames with zero source gaps and zero writer drops.
+The post-merge verification passed 50 Python tests, 8 dashboard unit tests, the shared firmware protocol vectors, lint checks, and the production build. A live Chromium check verified navigation between the two views, advancing video and tracking telemetry, the mobile layout, and recovery after a status connection interruption. The earlier research-dashboard run exercised recording, review, annotation, comparison, CSV export, replay playback, and seeking. Its smoke-test recording contained 30 frames with zero source gaps and zero writer drops.
 
 Useful API entry points include `/docs` for interactive API documentation, `/api/status` for mode and diagnostics, `/api/sessions/{id}/timeline` for recording integrity, `/api/sessions/{id}/export.csv` for exports, and `/api/experiments/compare?session_id={id}` for the future-label comparison. [API routes](src/balloontrack/api.py)
 
@@ -277,9 +298,10 @@ Useful API entry points include `/docs` for interactive API documentation, `/api
 | --- | --- |
 | [`src/balloontrack/`](src/balloontrack/) | FastAPI host, perception, tracking, simulation, calibration, recording, replay, and evaluation |
 | [`dashboard/`](dashboard/) | React/TypeScript dashboard, camera recording page, and browser tests |
+| [`turret/`](turret/) | Merged Pi console source and the shared dark layout used by the local simulation view |
 | [`config/`](config/) and [`tools/`](tools/) | Profile examples, offline threshold search, and checkerboard calibration |
 | [`tests/`](tests/) and [`firmware/`](firmware/) | Host tests, shared protocol vectors, and output-free ESP32-S3 scaffold |
 | [`BalloonTrack_Sender_RevA/`](BalloonTrack_Sender_RevA/) | Supplied fabrication archive, with assembly viewer, CAD, and original checksums |
 | [`docs/`](docs/), [`PLANS.md`](PLANS.md), and [`AI_USE.md`](AI_USE.md) | Deployment, implementation and validation history, assumptions, and contribution provenance |
 
-The `ananya_branch` branch contains a separate classroom integration prototype. The methods and measurements here apply to the application on `main`. [Project history](https://github.com/zoraizmohammad/BalloonTrack/branches)
+Pull request #1 merged the Pi console from `ananya_branch` into `main`. Its tracking path consumes image-space coordinates from the camera service, with measured and Kalman-predicted positions available. The benchmark in this README measures the seeded software simulator. [Merge history](https://github.com/zoraizmohammad/BalloonTrack/pull/1)
