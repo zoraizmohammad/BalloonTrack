@@ -1,2 +1,2 @@
 # Preserve the supplied fabrication archive byte-for-byte, including generated STEP files.
-BalloonTrack_Sender_RevA/** -text
+hardware/BalloonTrack_Sender_RevA/** -text

@@ -10,7 +10,7 @@
 
 **Project team** · Sulaiman Khydyr uulu, Ananya Agrawal, and Mohammad Zoraiz
 
-[Run the simulator](#run-the-simulator) · [Dashboard views](#dashboard-views) · [System architecture](#system-architecture) · [Mathematical methods](#mathematical-methods) · [Evaluation](#evaluation) · [Repository map](#repository-map)
+[Run the simulator](#run-the-simulator) · [Dashboard views](#dashboard-views) · [System architecture](#system-architecture) · [Mathematical methods](#mathematical-methods) · [Evaluation](#evaluation) · [CAD and assembly](#cad-and-assembly) · [Repository map](#repository-map)
 
 ## Abstract
 
@@ -277,6 +277,11 @@ cp config/camera.example.json config/camera.local.json
 
 The Pi deployment log records Logitech C270 capture through V4L2 at 640 × 480 and 15 fps, and a later run with the opt-in red-contour demo. The observation profile provides RGB preview, a recording page at `/recordings`, and camera-health diagnostics. Balloon-class inference requires separately supplied ONNX weights and metadata declaring the balloon class, model format, source, and license. The project has no reported held-out real-camera accuracy or metric range. [Deployment log](docs/deployment.md) · [Model contract and recording workflow](docs/camera-only.md)
 
+## CAD and assembly
+
+- Browse the extracted 6 mm prototype files, including STEP models, printable STLs, laser-cut files, and CadQuery source. [Sender Rev A CAD files](hardware/BalloonTrack_Sender_RevA/) · [Complete ZIP](hardware/BalloonTrack_Sender_RevA_Complete_Package.zip)
+- Guide C.1 covers the 8 mm Rev C build with a Raspberry Pi and Logitech C270. It lists the separate Rev C cut files and printed parts for that build. [Assembly guide (PDF)](hardware/BalloonTrack_Assembly_Guide_8mm_Pi_Only.pdf)
+
 ## Verification
 
 ```bash
@@ -298,7 +303,7 @@ Useful API entry points include `/docs` for interactive API documentation, `/api
 | [`turret/`](turret/) | Merged Pi console source and the shared dark layout used by the local simulation view |
 | [`config/`](config/) and [`tools/`](tools/) | Profile examples, offline threshold search, and checkerboard calibration |
 | [`tests/`](tests/) and [`firmware/`](firmware/) | Host tests, shared protocol vectors, and output-free ESP32-S3 scaffold |
-| [`BalloonTrack_Sender_RevA/`](BalloonTrack_Sender_RevA/) | Supplied fabrication archive, with assembly viewer, CAD, and original checksums |
+| [`hardware/`](hardware/) | Extracted Sender Rev A CAD files, assembly viewer, ZIP download, and 8 mm Raspberry Pi assembly guide |
 | [`docs/`](docs/), [`PLANS.md`](PLANS.md), and [`AI_USE.md`](AI_USE.md) | Deployment, implementation and validation history, assumptions, and contribution provenance |
 
 Pull request #1 merged the Pi console from `ananya_branch` into `main`. Its tracking path consumes image-space coordinates from the camera service, with measured and Kalman-predicted positions available. The benchmark in this README measures the seeded software simulator. [Merge history](https://github.com/zoraizmohammad/BalloonTrack/pull/1)

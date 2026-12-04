@@ -1,6 +1,7 @@
 # BalloonTrack CAD and assembly
 
-- [Sender Rev A CAD package (ZIP)](BalloonTrack_Sender_RevA_Complete_Package.zip) includes STEP models, printable STL files, SVG and DXF laser-cut files, and CadQuery source. You can also [browse the unpacked files](../BalloonTrack_Sender_RevA/).
-- [8 mm Raspberry Pi assembly guide (PDF)](BalloonTrack_Assembly_Guide_8mm_Pi_Only.pdf) is Guide C.1 for the Rev C build with 8 mm acrylic plates, a Raspberry Pi, and a Logitech C270.
+The [Sender Rev A CAD folder](BalloonTrack_Sender_RevA/) contains the extracted package for the 6 mm prototype. Browse the [STEP models](BalloonTrack_Sender_RevA/step/), [printable STLs](BalloonTrack_Sender_RevA/stl/), [SVG and DXF laser-cut files](BalloonTrack_Sender_RevA/laser/), or [CadQuery source](BalloonTrack_Sender_RevA/source/). The folder also includes the offline assembly viewer and the historical BOX-3/SEN0581 wiring notes.
 
-The ZIP contains the earlier 6 mm Rev A plate files. The PDF lists the separate Rev C cut files and printed parts required for the 8 mm build.
+Download the [complete Rev A package (ZIP)](BalloonTrack_Sender_RevA_Complete_Package.zip) to get all the files at once.
+
+The [8 mm Raspberry Pi assembly guide (PDF)](BalloonTrack_Assembly_Guide_8mm_Pi_Only.pdf) is Guide C.1 for the Rev C build with a Raspberry Pi and Logitech C270. It lists the separate Rev C cut files and printed parts required for that build.
