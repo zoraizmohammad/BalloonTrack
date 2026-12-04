@@ -410,6 +410,7 @@ function Sessions({ sessions, connected, busy, mode, onStart, onStop, onRefresh 
   const [selectedId, setSelectedId] = useState("");
   const [timeline, setTimeline] = useState<SessionTimeline | null>(null);
   const [timelineError, setTimelineError] = useState<string | null>(null);
+  const selectedSession = sessions.find((session) => session.id === selectedId);
   useEffect(() => {
     if (!selectedId && sessions.length) setSelectedId(sessions[0].id);
   }, [selectedId, sessions]);
@@ -420,14 +421,14 @@ function Sessions({ sessions, connected, busy, mode, onStart, onStop, onRefresh 
       if (activeRequest) { setTimeline(next); setTimelineError(null); }
     }).catch((error: Error) => { if (activeRequest) setTimelineError(error.message); });
     return () => { activeRequest = false; };
-  }, [selectedId]);
+  }, [selectedId, selectedSession?.frame_count, selectedSession?.ended_at]);
   return (
     <>
       <div className="section-title"><div><p className="eyebrow">Evidence</p><h1>Recording sessions</h1><p>Recorded simulation observations remain labeled as synthetic.</p></div><div className="button-row"><button className="secondary-button" onClick={onRefresh} disabled={!connected || busy !== null}>Refresh</button>{mode !== "replay" && (active ? <button className="primary-button" onClick={onStop} disabled={!connected || busy !== null}>{busy === "finish" ? "Stopping…" : "Stop recording"}</button> : <button className="primary-button" onClick={onStart} disabled={!connected || busy !== null}>{busy === "start" ? "Starting…" : "Start recording"}</button>)}</div></div>
       {mode === "replay" && <ReplayControls />}
       <section className="panel">
         <div className="panel-heading"><h2>Session history</h2><span className="panel-note">{sessions.length} sessions</span></div>
-        {sessions.length ? <div className="table-scroll"><table><thead><tr><th>Session</th><th>Started</th><th>Status</th><th>Frames</th><th>Timeline</th></tr></thead><tbody>{sessions.map((session) => <tr key={session.id}><td className="mono">{session.id}</td><td>{new Date(session.started_at).toLocaleString()}</td><td>{session.ended_at ? "Complete" : "Recording"}</td><td>{session.frame_count}</td><td><button className="secondary-button" onClick={() => { setTimeline(null); setSelectedId(session.id); }}>Inspect</button></td></tr>)}</tbody></table></div> : <p className="empty-message">No sessions have been recorded yet.</p>}
+        {sessions.length ? <div className="table-scroll"><table><thead><tr><th>Session</th><th>Started</th><th>Status</th><th>Frames</th><th>Timeline</th></tr></thead><tbody>{sessions.map((session) => <tr key={session.id}><td className="mono">{session.id}</td><td>{new Date(session.started_at).toLocaleString()}</td><td>{session.ended_at ? "Complete" : "Recording"}</td><td>{session.frame_count}</td><td><button className="secondary-button" onClick={() => setSelectedId(session.id)}>Inspect</button></td></tr>)}</tbody></table></div> : <p className="empty-message">No sessions have been recorded yet.</p>}
       </section>
       {selectedId && <section className="panel timeline-panel">
         <div className="panel-heading"><h2>Source timeline</h2><span className="panel-note mono">{selectedId}</span></div>

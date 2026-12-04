@@ -1,65 +1,285 @@
 # BalloonTrack
 
-BalloonTrack is an ECE 655 classroom project by Sulaiman Khydyr uulu, Ananya Agrawal, and Mohammad Zoraiz. This repository currently runs a seeded black-balloon simulation with a live browser dashboard, OpenCV detection and Kalman tracking, an independent simulated depth view, bounded recording and replay, manual dataset labels, offline threshold search, and calibration/protocol tools. Virtual motion passes through a framed in-memory controller link with sequence, lease, timeout, reconnect, and disarm checks. The ESP32 firmware scaffold contains the matching frame codec and a software safety core. **No physical actuator or stock-toy output is implemented or enabled.**
+**An ECE 655 research prototype for image-space balloon tracking and reproducible visual evaluation.**
 
-An explicit **camera-only observation profile** now runs a USB/UVC RGB camera on the host without starting the simulated controller or any depth source. It serves the existing dashboard and can record color-only review sessions. A balloon-trained ONNX model and metadata must be supplied separately; without them the camera preview remains available and the detector reports `MODEL_MISSING`. No model weights or physical camera measurements are included. See [camera-only guide](docs/camera-only.md).
+[![Python 3.11](https://img.shields.io/badge/Python-3.11-3776AB?style=flat-square&logo=python&logoColor=white)](pyproject.toml)
+[![OpenCV 4.12](https://img.shields.io/badge/OpenCV-4.12-5C3EE8?style=flat-square&logo=opencv&logoColor=white)](requirements.lock)
+[![FastAPI](https://img.shields.io/badge/API-FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)](src/balloontrack/api.py)
+[![React and TypeScript](https://img.shields.io/badge/Dashboard-React%20%2B%20TypeScript-1677B5?style=flat-square&logo=react&logoColor=white)](dashboard/package.json)
+[![Latest commit on main](https://img.shields.io/github/last-commit/zoraizmohammad/BalloonTrack/main?style=flat-square&label=Main%20updated)](https://github.com/zoraizmohammad/BalloonTrack/commits/main/)
 
-`BalloonTrack_Sender_RevA/` is the supplied, unchanged fabrication archive. Its offline assembly viewer and historical BOX-3/SEN0581 wiring documents are not the live camera application or the active Pi camera profile. The archive's source, generated geometry, notices, and checksums are preserved as received.
+**Project team** · Sulaiman Khydyr uulu, Ananya Agrawal, and Mohammad Zoraiz
 
-![Running simulator dashboard](dashboard/screenshots/live-simulator.png)
+[Run the simulator](#run-the-simulator) · [System architecture](#system-architecture) · [Mathematical methods](#mathematical-methods) · [Evaluation](#evaluation) · [Repository map](#repository-map)
+
+## Abstract
+
+BalloonTrack measures and predicts the image position of a moving balloon. The simulator generates a seeded RGB scene and an independent synthetic depth stream. A contour detector proposes a centroid, and a constant-velocity Kalman filter estimates position and velocity. A browser dashboard streams the observations, records sessions, supports manual annotation, and compares three image-space tracking baselines. A separate Raspberry Pi camera profile supports RGB preview, recording, and optional ONNX inference within a fixed field of view.
+
+In a 450-frame synthetic run with a 120 ms prediction horizon, the median future-position errors on the same 432 frames were **12.52 px** for the latest centroid, **23.04 px** for the filtered current position, and **18.04 px** for the Kalman extrapolation. The simulator and camera profile use software-only and observation-only workflows, respectively. Field recognition and metric range remain unvalidated.
+
+![Live BalloonTrack simulation with RGB and independent depth previews, centroid overlay, prediction, and runtime diagnostics](dashboard/screenshots/live-simulator.png)
+
+*Figure 1. Local simulation. The yellow ring marks the detected RGB centroid and the blue cross marks the Kalman prediction. Depth is shown in its own sensor coordinates.*
 
 ## Run the simulator
 
-Use Python 3.11 and Node.js 22 or a compatible release. On Linux or Raspberry Pi OS:
+Use **Python 3.11**, **Node.js 22**, and npm. The default scene uses seed 7, a 640 × 480 RGB image, and a 15 Hz source clock. The packaged dashboard and API share a loopback server. [Simulation configuration](config/simulation.json)
 
-```sh
+```bash
+git clone https://github.com/zoraizmohammad/BalloonTrack.git
+cd BalloonTrack
 make setup
 make demo
 ```
 
-On Windows PowerShell, where `python` may point to an unrelated installation:
+Open **<http://127.0.0.1:8000>**. The **Live** view should show a moving dark ellipse, an independent depth preview, and centroid and prediction overlays. The status readout shows the host processing rate. Press **Ctrl+C** in the terminal to end the server.
+
+<details>
+<summary>Windows PowerShell setup</summary>
 
 ```powershell
-& 'C:\Users\mzora\AppData\Local\Programs\Python\Python311\python.exe' -m venv .venv
+py -3.11 -m venv .venv
 & .\.venv\Scripts\python.exe -m pip install -r requirements.lock
 & .\.venv\Scripts\python.exe -m pip install --no-deps -e .
-npm.cmd ci --prefix dashboard
-npm.cmd run build --prefix dashboard
+npm.cmd --prefix dashboard ci
+npm.cmd --prefix dashboard run build
 & .\.venv\Scripts\python.exe -m balloontrack.cli demo
 ```
 
-Open <http://127.0.0.1:8000>. The host binds to localhost; LAN binding is rejected until authenticated deployment exists. `config/simulation.json` supplies the seed, image size, nominal loop rate, and data directory. The dashboard loads built assets from `dashboard/dist`, so rebuild after frontend edits. No devices are opened by simulation or replay.
+</details>
 
-## Run camera-only observation
+## System architecture
 
-After confirming the camera device, copy `config/camera.example.json` to a local configuration file and set `camera_device` to its `/dev/v4l/by-id/...-video-index0` path or an explicit `/dev/videoN` path/index. `auto` works only when exactly one camera candidate is found. The initial request is 640 × 480 at 15 fps; the dashboard reports the backend's negotiated readback and measured host receipt rate. With the existing environment and built dashboard:
-
-```sh
-.venv/bin/python -m balloontrack.cli camera --config config/camera.local.json
+```mermaid
+flowchart LR
+    Sim["Seeded RGB simulation"] --> Contours["Dark-contour detector"]
+    Camera["USB RGB camera"] --> CameraDetector["ONNX or red-contour demo"]
+    Contours --> Filter["Image-space Kalman tracking"]
+    CameraDetector --> Filter
+    SimDepth["Independent synthetic depth"] --> Host["FastAPI status and MJPEG"]
+    Filter --> Host
+    Filter --> Store["SQLite and media files"]
+    SimDepth --> Store
+    Store --> Replay["Source-time replay"]
+    Replay --> Contours
+    Store --> Review["Labels and baseline evaluation"]
+    Review --> Host
+    Host --> Dashboard["React dashboard"]
 ```
 
-Add `--console` to print camera, detector, visual-track state, selected track ID, and measured or predicted image offsets in pixels. To try the explicitly labeled red contour demo, set `"red_contour_demo": true` in the local camera config. It is a color-based proposal, not a validated balloon model. Neither option opens GPIO, a relay, or a servo controller.
+| Mode | Input and processing | Dashboard and data |
+| --- | --- | --- |
+| **Simulation** | Reproducible RGB and depth scenes, dark-contour detection, single-target filtering, and an in-memory controller protocol | Live overlays, simulated controller state, recording, tuning, and diagnostics |
+| **Replay** | Recorded simulation frames and original source timestamps, processed again through the simulation detector and filter | Pause, play, seek, and 0.25×–2× speed. Tracking uses source time at every speed. |
+| **Camera** | Latest frame from one USB/UVC RGB camera, optional ONNX inference or red-contour proposals, and visual track IDs | Annotated RGB preview, camera diagnostics, console status, and color-only recording. Range is unavailable. |
 
-On this Windows development machine use `.venv\\Scripts\\python.exe` instead. Open <http://127.0.0.1:8000>. See [deployment](docs/deployment.md) for Pi inspection, release setup, SSH tunneling, and rollback. Camera mode remains observation-only even when a model is configured.
+In simulation, the virtual controller checks frame integrity, session and sequence order, heartbeat and lease validity, and disarm state. Its displayed orientation is a software command. The ESP32 scaffold implements shared framing and state checks for software verification. [Protocol specification](firmware/PROTOCOL.md) · [Firmware scaffold](firmware/README.md)
 
-## Workflows
+The camera path uses a one-frame handoff to limit application-level queueing. The host timestamps each frame on receipt, and the preview embeds annotations from the exact frame it displays. The `receipt_to_preview_ms` field measures from host receipt through completion of the annotated JPEG. Exposure, network transfer, and browser rendering fall outside that interval. [Camera observation guide](docs/camera-only.md)
 
-- **Live:** See color and separate simulated depth previews, measured image-space centroid, bounded prediction, virtual pan/tilt commands, measured processing rate, and blockers. The synthetic scene uses a virtual source clock based on frame number; the displayed processing rate comes from host receipt time. Virtual angles are illustrative commands, not calibrated platform angles or servo feedback. Stop/disarm is idempotent.
-- **Record and review:** Use Sessions to start and stop a recording. Data stays under ignored `data/`; SQLite holds metadata and labels, while JPEG and compressed depth arrays hold media. The Sessions timeline shows missing frame IDs, source timestamp gaps or errors, and writer drops. The Dataset view lets a person mark visible target boxes or negative frames. Detector suggestions are not ground-truth labels. Session provenance marks synthetic recordings.
-- **Replay:** Stop the demo and run `python -m balloontrack.cli replay SESSION_ID` (use the venv Python). Replay starts paused; the Sessions view provides play, pause, frame seeking, and 0.25–2× speed. Recorded timestamps drive the tracker even when playback speed changes. Replay never creates hardware drivers. Use `--data-dir PATH` if the recording is elsewhere.
-- **Exercise simulated authorization:** The Live view has a simulation-only button. One fresh press while the synthetic scene is ready creates at most one simulated action; release and explicitly rearm tracking before trying again. Stop disarms. This sends no stock-toy or motor output.
-- **Tune live settings:** The tuning panel stages edits until Apply. The backend saves immutable detector revisions; the history and Roll back operation restore a previous snapshot and disarm the virtual controller.
-- **Export:** `GET /api/sessions/SESSION_ID/export.csv` downloads frame timestamps, recorded detections, manual labels, and recording provenance. `GET /api/datasets/frames?session_id=SESSION_ID` returns JSON metadata.
-- **Tune offline:** After manually labeling positive and negative frames in at least two different sessions, run `python tools/tune.py --train TRAIN_ID --heldout HELDOUT_ID`. This evaluates threshold candidates by session and prints a report; it does not change the live profile.
-- **Compare tracking baselines:** `GET /api/experiments/compare?session_id=SESSION_ID` runs latest observation, filtered estimate, and bounded prediction on the same recorded frames. Each is compared with a manually labeled future image position within a stated time-skew bound. Results are pixel errors and sample counts, not physical contact evidence.
-- **Draft camera intrinsics:** Capture checkerboard images manually, then run `python tools/calibrate_color.py IMAGE_DIR --device-id ID --profile-id ID --corners 7 6 --square-m 0.02 --output draft.json`. The output is a color-only draft. Import its JSON in the dashboard's Calibration & tuning view or with `POST /api/calibration/profiles`, then activate or roll back a profile there or through `/api/calibration/activate/{profile_id}` and `/api/calibration/rollback`. Neither operation certifies metric depth or enables hardware.
+Use **Calibration & tuning** to stage detector changes, apply a new stored revision, or restore an earlier configuration. The same view can import a calibration profile as an immutable revision, activate it, and roll back to the previous profile. [Configuration store](src/balloontrack/config_store.py) · [Calibration store](src/balloontrack/calibration_store.py)
 
-## Checks
+## Mathematical methods
 
-On Linux, `make test`, `make lint`, and `make build` run host, firmware-vector, and dashboard checks. On Windows, run the equivalent commands with `& .\.venv\Scripts\python.exe -m pytest -q`, `-m black --check src tests tools`, `-m mypy src/balloontrack`, `npm.cmd test --prefix dashboard`, `npm.cmd run lint --prefix dashboard`, `npm.cmd run build --prefix dashboard`, and `node firmware/tests/check_vectors.cjs` from the repository root. `npm.cmd run test:browser --prefix dashboard` requires Playwright Chromium and a running backend.
+### Synthetic trajectories and detection
 
-The firmware build is separate: activate the installed ESP-IDF environment and run `idf.py set-target esp32s3` and `idf.py build` in `firmware/`. **Do not flash this scaffold as a physical controller.** It has no serial task, pin mapping, button reader, motor driver, or stock-control driver. See [firmware/README.md](firmware/README.md), [hardware validation](docs/hardware-validation.md), [assumptions](docs/assumptions.md), and [deployment notes](docs/deployment.md).
+For frame index $k$ at source rate $f_s$, let $t_k=k/f_s$. The simulator renders an ellipse in a $W \times H$ image with continuous center
 
-## Current hardware gates
+```math
+\begin{aligned}
+u(t_k) &= W\,[0.50 + 0.27\sin(0.68t_k)], \\
+v(t_k) &= H\,[0.48 + 0.18\sin(0.91t_k + 0.50)].
+\end{aligned}
+```
 
-The SEN0581 packet metadata and depth units need genuine captures and vendor verification. Separate color/depth intrinsics and transforms, device identities, ESP32 board pin use, servo variants and limits, physical stop, and stock-control interfaces remain unverified. `config/hardware.template.json` lists unknowns and is deliberately not loaded. Hardware mode raises an error; simulation and replay continue to work. No physical movement, flashing, or toy action was performed during development. See [PLANS.md](PLANS.md) for actual test results and the next unloaded step, and [AI_USE.md](AI_USE.md) for assistance and provenance.
+The default renderer draws at integer pixels, adds seeded intensity noise and a dark distractor, and periodically occludes the ellipse. It also generates a separate 100 × 100 depth field with random invalid samples and periodic full dropout. The simulator uses $t_k$ for tracking and host-monotonic time between processed frames for the dashboard rate. [Scene generator](src/balloontrack/simulation.py) · [Runtime](src/balloontrack/runtime.py)
+
+The RGB detector thresholds grayscale intensity at $\tau=72$ by default, applies a 3 × 3 morphological opening and a 5 × 5 closing, then finds external contours. It retains the largest candidate within the configured area interval (350–25,000 px² by default) with circularity $C \ge 0.45$. For contour area $A$, perimeter $L$, and spatial moments $M_{ij}$,
+
+```math
+C = \frac{4\pi A}{L^2}, \qquad
+\mathbf z =
+\begin{bmatrix}M_{10}/M_{00} \\ M_{01}/M_{00}\end{bmatrix}.
+```
+
+Camera ONNX inference optionally crops to a region of interest, letterboxes into the model input, filters proposals by balloon-class score, and maps boxes back to source pixels. For scale $s$, padding vector $\mathbf p_{\mathrm{pad}}$, and crop origin $\mathbf o_{\mathrm{crop}}$, the inverse mapping is $\mathbf p_{\mathrm{image}}=(\mathbf p_{\mathrm{model}}-\mathbf p_{\mathrm{pad}})/s+\mathbf o_{\mathrm{crop}}$. Candidates are clipped to the crop and suppressed greedily when their intersection over union is at least 0.5. The red-contour demo is an optional HSV and shape heuristic. [Detector implementation](src/balloontrack/perception.py) · [Defaults](src/balloontrack/config.py)
+
+### Kalman estimation and extrapolation
+
+The state is $\mathbf x=[u,v,\dot u,\dot v]^\top$, with coordinates in pixels and velocities in pixels per second. For elapsed source time $\Delta t$ in seconds, the transition $F$ and observation matrix $H$ are
+
+```math
+F(\Delta t)=
+\begin{bmatrix}
+1&0&\Delta t&0\\
+0&1&0&\Delta t\\
+0&0&1&0\\
+0&0&0&1
+\end{bmatrix},
+\qquad
+H=
+\begin{bmatrix}
+1&0&0&0\\
+0&1&0&0
+\end{bmatrix}.
+```
+
+The implementation initializes position from the first centroid, velocity to zero, and $P_0=100I_4$. It uses $Q=\operatorname{diag}(4\Delta t,4\Delta t,16\Delta t,16\Delta t)$ and $R=25I_2$. [Kalman, 1960](https://cs-www.cs.yale.edu/homes/yry/readings/general/Kalman1960.pdf) · [OpenCV filter reference](https://docs.opencv.org/4.x/dd/d6a/classcv_1_1KalmanFilter.html)
+
+```math
+\begin{aligned}
+\mathbf x^- &= F\mathbf x,& P^- &= FPF^\top + Q,\\
+\mathbf r &= \mathbf z - H\mathbf x^-,& S &= HP^-H^\top + R,\\
+K &= P^-H^\top S^{-1},&
+\mathbf x^+ &= \mathbf x^- + K\mathbf r,\qquad P^+=(I-KH)P^- .
+\end{aligned}
+```
+
+A detection with squared Mahalanobis distance $\mathbf r^\top S^{-1}\mathbf r>25$ is gated out of the correction. The filter carries forward its prediction through short detection gaps and resets when tolerance is exceeded. Camera mode associates candidates to predicted tracks by nearest image-space distance within an uncertainty-dependent gate. It keeps the selected ID until the track expires. [Tracking implementation](src/balloontrack/tracking.py)
+
+The configured look-ahead $h$ defaults to 120 ms and is bounded to 0–500 ms. With $h$ in seconds, the image-space estimate and scalar position uncertainty are
+
+```math
+\widehat{\mathbf p}(t+h) =
+\begin{bmatrix}u+h\dot u \\ v+h\dot v\end{bmatrix},
+\qquad
+\sigma_{\mathrm{position}}=\sqrt{P^+_{uu}+P^+_{vv}}.
+```
+
+### Depth and calibration
+
+Simulation displays depth in its own sensor coordinates. Valid returns are finite, positive samples whose validity bit is set. The software reports a valid fraction and median in its independent depth utility. The live application leaves target range unavailable while the RGB and depth streams are unregistered. [Depth implementation](src/balloontrack/depth.py)
+
+The calibration tool estimates color-camera intrinsics and distortion from multiple checkerboard views and reports reprojection RMS in pixels. For a reviewed two-sensor profile, the separate geometry utility undistorts a depth pixel to a ray $(x_n,y_n,1)$ and transforms a sample with axial depth $z_d$ into color coordinates.
+
+```math
+\mathbf p_d = z_d[x_n,y_n,1]^\top,\qquad
+\mathbf p_c = R_{dc}\mathbf p_d + \mathbf t_{dc}.
+```
+
+Color intrinsics and distortion project $\mathbf p_c$ into the image. The utility filters for synchronized frames, positive depth, interior ROI support, and bounded depth spread, then reports the coordinate-wise median of retained points. The example installation uses separate synthetic views or a monocular camera. Metric RGB–depth association requires verified intrinsics, extrinsics, timing, and depth units. [Geometry utility](src/balloontrack/geometry.py) · [Calibration tool](tools/calibrate_color.py) · [Validation record](docs/hardware-validation.md)
+
+## Evaluation
+
+### Reproducible synthetic experiment
+
+The December 3, 2026 run used source frames 1–450, seed 7, 15 Hz, 640 × 480 RGB, the default detector parameters, and a 120 ms horizon. A centroid was returned on **450 of 450 frames**. All three baselines were scored on the **432** frames with both a centroid and an accepted or reinitialized filter estimate. The error is $e_i=\lVert\widehat{\mathbf p}_i-\mathbf p(t_i+h)\rVert_2$ in pixels, where $\mathbf p(t_i+h)$ is the analytic ellipse center at exactly $t_i+h$.
+
+| Estimate compared with the same future position | Samples | Median error | 95th percentile |
+| --- | ---: | ---: | ---: |
+| Latest detected centroid | 432 | **12.52 px** | **19.26 px** |
+| Filtered current position | 432 | 23.04 px | 29.10 px |
+| Kalman extrapolation | 432 | 18.04 px | 30.67 px |
+
+The raw centroid had the lowest median and 95th-percentile errors on this trajectory. Relative to the filtered current position, extrapolation reduced median error and increased the 95th percentile. These results characterize one seeded scene and configuration. The number of returned centroids measures detector availability on these frames.
+
+<details>
+<summary>Reproduce the synthetic result from a configured checkout</summary>
+
+```bash
+.venv/bin/python - <<'PY'
+from math import hypot, sin
+from pathlib import Path
+
+import numpy as np
+
+from balloontrack.config import DetectorConfig, load_simulation_settings
+from balloontrack.perception import detect_dark_balloon
+from balloontrack.simulation import SimulatedScene
+from balloontrack.tracking import ImageTracker
+
+settings = load_simulation_settings(Path("config/simulation.json"))
+config = DetectorConfig()
+scene = SimulatedScene(settings.seed, settings.width_px, settings.height_px)
+tracker = ImageTracker()
+errors = {"Latest detection": [], "Kalman estimate": [], "Kalman prediction": []}
+detections = 0
+
+for frame_id in range(1, 451):
+    t = frame_id / settings.frame_rate_hz
+    frame = scene.frame(frame_id, t)
+    observation = detect_dark_balloon(frame.color_bgr, config).target
+    estimate = tracker.update(observation, t, config.prediction_ms)
+    detections += observation is not None
+    if observation is None or estimate is None:
+        continue
+    if estimate.state not in {"acquiring", "measured", "reacquiring"}:
+        continue
+
+    future = t + config.prediction_ms / 1000
+    true_x = settings.width_px * (0.5 + 0.27 * sin(0.68 * future))
+    true_y = settings.height_px * (0.48 + 0.18 * sin(0.91 * future + 0.5))
+    positions = {
+        "Latest detection": (observation.x_px, observation.y_px),
+        "Kalman estimate": (estimate.x_px, estimate.y_px),
+        "Kalman prediction": (estimate.predicted_x_px, estimate.predicted_y_px),
+    }
+    for name, (x, y) in positions.items():
+        errors[name].append(hypot(x - true_x, y - true_y))
+
+print(f"Detector returned a centroid on {detections}/450 frames")
+for name, values in errors.items():
+    median = np.median(values)
+    p95 = np.percentile(values, 95)
+    print(f"{name:18s} n={len(values)} median={median:.2f} px p95={p95:.2f} px")
+PY
+```
+
+</details>
+
+### Review recorded data
+
+1. Open **Sessions**, start and stop a recording, and inspect the source timeline for missing frame IDs, timestamp gaps, and writer drops.
+2. Open **Dataset & evaluation** and record a visible-target box or an explicit negative label. Keep unlabeled frames outside the metric denominators.
+3. Export session records through the CSV endpoint. The dashboard summary reports detection presence on positive frames, false-positive rate on negative frames, and median distance from a detected centroid to the label-box center. The summary API also returns 95% Wilson intervals for the two rates. [Wilson, 1927](https://www.jhanley.biostat.mcgill.ca/c607/ch08/wilson_jasa_1927.pdf)
+4. Select **Compare baselines** for a simulation session with visible labels. The comparison uses the nearest future label within 50 ms of $t+h$ and reports the count, median, and 95th-percentile error of each method. It can use different valid sample counts for different methods.
+5. Use separate sessions for threshold selection and held-out scoring. The threshold tool selects the largest training recall minus false-positive rate and counts a positive only when the centroid falls inside the manual box. [Evaluation code](src/balloontrack/evaluation.py) · [Baseline comparison](src/balloontrack/experiments.py) · [Threshold search](src/balloontrack/tuning.py)
+
+```bash
+.venv/bin/python tools/tune.py --train TRAIN_SESSION_ID --heldout HELD_OUT_SESSION_ID
+```
+
+The default data directory is `data/`. SQLite stores session metadata, configuration and calibration provenance, source timestamps, and labels. JPEG files store color frames and compressed NumPy files store synthetic depth. A bounded queue keeps simulation recording off the frame-processing path and counts dropped frames. Camera sessions store color data and open in dataset review. The built-in replay and dark-contour baseline tools use simulation recordings. [Session store](src/balloontrack/recording.py)
+
+To replay a simulation session, stop the simulator and use the same data directory as the recording. The replay starts paused. Open **Sessions** to use its transport controls.
+
+```bash
+.venv/bin/python -m balloontrack.cli replay SESSION_ID
+```
+
+## Camera-only observation
+
+Copy the example configuration, set `camera_device` to a local device path or index, and run the camera profile from the repository root. The optional console prints the selected track and its image-space offset. [Camera configuration](config/camera.example.json)
+
+```bash
+cp config/camera.example.json config/camera.local.json
+.venv/bin/python -m balloontrack.cli camera --config config/camera.local.json --console
+```
+
+The Pi deployment log records Logitech C270 capture through V4L2 at 640 × 480 and 15 fps, and a later run with the opt-in red-contour demo. The observation profile provides RGB preview, a recording page at `/recordings`, and camera-health diagnostics. Balloon-class inference requires separately supplied ONNX weights and metadata declaring the balloon class, model format, source, and license. The project has no reported held-out real-camera accuracy or metric range. [Deployment log](docs/deployment.md) · [Model contract and recording workflow](docs/camera-only.md)
+
+## Verification
+
+```bash
+make test
+make lint
+make build
+```
+
+The local verification run passed 49 Python tests, 8 dashboard unit tests, shared firmware protocol vectors, Python and TypeScript checks, and the dashboard production build. Chromium displayed both live previews and exercised recording, review, annotation, comparison, CSV export, and replay playback and seeking. The recorded smoke-test session contained 30 frames with zero source gaps and zero writer drops.
+
+Useful API entry points include `/docs` for interactive API documentation, `/api/status` for mode and diagnostics, `/api/sessions/{id}/timeline` for recording integrity, `/api/sessions/{id}/export.csv` for exports, and `/api/experiments/compare?session_id={id}` for the future-label comparison. [API routes](src/balloontrack/api.py)
+
+## Repository map
+
+| Location | Contents |
+| --- | --- |
+| [`src/balloontrack/`](src/balloontrack/) | FastAPI host, perception, tracking, simulation, calibration, recording, replay, and evaluation |
+| [`dashboard/`](dashboard/) | React/TypeScript dashboard, camera recording page, and browser tests |
+| [`config/`](config/) and [`tools/`](tools/) | Profile examples, offline threshold search, and checkerboard calibration |
+| [`tests/`](tests/) and [`firmware/`](firmware/) | Host tests, shared protocol vectors, and output-free ESP32-S3 scaffold |
+| [`BalloonTrack_Sender_RevA/`](BalloonTrack_Sender_RevA/) | Supplied fabrication archive, with assembly viewer, CAD, and original checksums |
+| [`docs/`](docs/), [`PLANS.md`](PLANS.md), and [`AI_USE.md`](AI_USE.md) | Deployment, implementation and validation history, assumptions, and contribution provenance |
+
+The `ananya_branch` branch contains a separate classroom integration prototype. The methods and measurements here apply to the application on `main`. [Project history](https://github.com/zoraizmohammad/BalloonTrack/branches)
