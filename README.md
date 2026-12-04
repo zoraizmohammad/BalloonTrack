@@ -18,9 +18,6 @@ BalloonTrack measures and predicts the image position of a moving balloon. The s
 
 In a 450-frame synthetic run with a 120 ms prediction horizon, the median future-position errors on the same 432 frames were **12.52 px** for the latest centroid, **23.04 px** for the filtered current position, and **18.04 px** for the Kalman extrapolation. The simulator and camera profile use software-only and observation-only workflows, respectively. Field recognition and metric range remain unvalidated.
 
-![BalloonTrack dark simulation console with live RGB, a yellow centroid, a blue prediction marker, and tracking diagnostics](dashboard/screenshots/simulation-console.png)
-
-*Figure 1. The merged console layout running on the seeded simulator. The yellow ring marks the detected RGB centroid and the blue cross marks the Kalman prediction.*
 
 ## Run the simulator
 
