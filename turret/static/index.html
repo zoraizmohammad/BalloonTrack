@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BalloonTrack Turret</title>
+<style>
+  :root {
+    --bg: #101214; --panel: #181b1f; --line: #2a2f35; --text: #e6e8ea; --dim: #8a929b;
+    --ok: #3fb950; --warn: #d29922; --bad: #f85149; --accent: #58a6ff; --fire: #ff5a36;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+           padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0 8px 0 0; letter-spacing: .02em; }
+  .chip { padding: 3px 9px; border-radius: 99px; font-size: 12px; border: 1px solid var(--line); color: var(--dim); }
+  .chip.ok { color: var(--ok); border-color: #2c5a35; }
+  .chip.warn { color: var(--warn); border-color: #5c4718; }
+  .chip.bad { color: var(--bad); border-color: #6b2522; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; padding: 16px; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .panel h2 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); }
+  .stack { display: flex; flex-direction: column; gap: 16px; }
+  .video { position: relative; width: 100%; aspect-ratio: 4 / 3; background: #000; border-radius: 8px; overflow: hidden; }
+  .video img, .video canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .video img { object-fit: fill; }
+  .video .msg { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); }
+  .video.aiming canvas { cursor: crosshair; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .row + .row { margin-top: 8px; }
+  button { background: #22272e; color: var(--text); border: 1px solid #39414a; border-radius: 6px;
+           padding: 7px 12px; font: inherit; cursor: pointer; }
+  button:hover:not(:disabled) { background: #2b323a; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  button.on { background: #1f3a5c; border-color: var(--accent); }
+  button.primary { background: #1f6feb; border-color: #1f6feb; }
+  .estop { width: 100%; padding: 16px; font-size: 18px; font-weight: 700; letter-spacing: .06em;
+           background: #8e1519; border-color: #f85149; color: #fff; }
+  .estop:hover:not(:disabled) { background: #b11d22; }
+  .estop.latched { background: #3a1214; }
+  .fire-btn { width: 100%; padding: 18px; font-size: 18px; font-weight: 700; background: #3a1d14;
+              border-color: var(--fire); color: var(--fire); }
+  .fire-btn.ready { background: var(--fire); color: #fff; }
+  .kv { display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 2px 10px; font-size: 13px; }
+  .kv span:nth-child(odd) { color: var(--dim); }
+  .mono { font-family: ui-monospace, Menlo, Consolas, monospace; }
+  input[type=range] { width: 100%; }
+  input[type=number] { width: 80px; background: #0d1013; color: var(--text); border: 1px solid #39414a;
+                       border-radius: 5px; padding: 5px; font: inherit; }
+  label.field { display: flex; flex-direction: column; font-size: 12px; color: var(--dim); gap: 3px; }
+  .axis-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+  .axis-head b { font-size: 15px; }
+  .note { font-size: 12px; color: var(--dim); margin: 8px 0 0; }
+  .warnline { color: var(--warn); font-size: 12px; margin-top: 6px; }
+  #toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: #3a1214;
+           border: 1px solid var(--bad); color: #ffd7d5; padding: 8px 14px; border-radius: 8px; display: none; }
+  kbd { border: 1px solid #39414a; border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font-size: 11px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>BalloonTrack Turret</h1>
+  <span id="chip-bus" class="chip">servo bus</span>
+  <span id="chip-yaw" class="chip">yaw</span>
+  <span id="chip-pitch" class="chip">pitch</span>
+  <span id="chip-cam" class="chip">camera</span>
+  <span id="chip-target" class="chip">target</span>
+  <span id="chip-fire" class="chip">fire GPIO</span>
+</header>
+
+<main>
+  <div class="stack">
+    <div class="panel">
+      <div id="video" class="video">
+        <div class="msg" id="video-msg">Connecting to camera…</div>
+        <img id="feed" alt="">
+        <canvas id="overlay"></canvas>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button id="btn-track">Tracking: OFF</button>
+        <button id="btn-aimpick">Set aim point (click video)</button>
+        <button id="btn-center">Center both</button>
+        <span class="note mono" id="target-info"></span>
+      </div>
+      <p class="note">Keys: <kbd>←</kbd><kbd>→</kbd> yaw, <kbd>↑</kbd><kbd>↓</kbd> pitch (<kbd>Shift</kbd> = big step),
+        <kbd>T</kbd> tracking, <kbd>Space</kbd> or <kbd>Esc</kbd> E-STOP.</p>
+    </div>
+
+    <div class="panel">
+      <h2>Tracking tuning</h2>
+      <div class="row">
+        <label class="field">Gain (counts/px)<input type="number" id="kp" step="0.05" min="0" max="3"></label>
+        <label class="field">Deadband px<input type="number" id="deadband_px" step="1" min="0"></label>
+        <label class="field">Max step<input type="number" id="max_step" step="1" min="1"></label>
+        <label class="field">Aim X px<input type="number" id="aim_x_px" step="1"></label>
+        <label class="field">Aim Y px<input type="number" id="aim_y_px" step="1"></label>
+        <button id="btn-trackparams">Apply</button>
+      </div>
+      <p class="note">This control loop assumes the camera is mounted on the gun, so the turret moves until the balloon sits on the aim point.
+        Set the aim point to where the dart actually lands in the image. If an axis runs away from the balloon, flip its <b>Invert</b> setting.</p>
+    </div>
+  </div>
+
+  <div class="stack">
+    <div class="panel">
+      <button id="btn-estop" class="estop">E-STOP</button>
+      <div class="row" style="margin-top:8px">
+        <button id="btn-estop-clear" disabled>Clear E-stop</button>
+        <button id="btn-torque-all-on">Torque ON both</button>
+        <button id="btn-torque-all-off">Torque OFF both</button>
+      </div>
+    </div>
+
+    <div id="axes"></div>
+
+    <div class="panel">
+      <h2>Fire — <span id="fire-pin">GPIO</span></h2>
+      <div class="row">
+        <button id="btn-arm">ARM</button>
+        <span class="note" id="fire-status"></span>
+      </div>
+      <div class="row"><button id="btn-fire" class="fire-btn" disabled>FIRE</button></div>
+      <div class="row">
+        <label class="field">Pulse ms<input type="number" id="pulse_ms" min="20" max="2000" step="10"></label>
+        <label class="field">Cooldown ms<input type="number" id="cooldown_ms" min="300" max="10000" step="100"></label>
+        <button id="btn-fireparams">Apply</button>
+      </div>
+      <p class="note">One click sends one pulse on the pin. Firing is always manual and never happens automatically while tracking.
+        The arm switches off after 60 s, on E-stop, or if this page stops talking to the Pi.</p>
+    </div>
+  </div>
+</main>
+<div id="toast"></div>
+
+<template id="axis-tpl">
+  <div class="panel axis">
+    <div class="axis-head"><b class="name"></b><span class="note mono idline"></span></div>
+    <div class="kv mono">
+      <span>pos</span><span class="pos">—</span><span>goal</span><span class="goal">—</span>
+      <span>volt</span><span class="volt">—</span><span>temp</span><span class="temp">—</span>
+      <span>load</span><span class="load">—</span><span>limits</span><span class="lim">—</span>
+    </div>
+    <div class="row" style="margin-top:10px"><input type="range" class="slider" min="0" max="4095" step="1"></div>
+    <div class="row">
+      <button data-d="-50">−50</button><button data-d="-10">−10</button>
+      <button data-d="10">+10</button><button data-d="50">+50</button>
+      <button class="torque" style="margin-left:auto">Torque OFF</button>
+    </div>
+    <div class="row">
+      <button class="setmin">Set MIN here</button><button class="setmax">Set MAX here</button>
+      <button class="clearlim">Clear</button>
+      <label class="note"><input type="checkbox" class="invert"> Invert</label>
+    </div>
+    <div class="warnline provisional" hidden>Limits are provisional (±200 counts around the start position). With torque OFF,
+      move the axis by hand to each end of safe travel and press Set MIN/MAX.</div>
+    <div class="warnline err" hidden></div>
+  </div>
+</template>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+let S = null;            // last state
+let aimPick = false;
+let sliderDrag = {};     // axis -> true while user is dragging
+
+function toast(msg) {
+  const t = $("#toast"); t.textContent = msg; t.style.display = "block";
+  clearTimeout(toast.h); toast.h = setTimeout(() => (t.style.display = "none"), 3500);
+}
+
+async function api(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify(body ?? {}) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) { toast(data.detail || `${r.status} ${r.statusText}`); throw new Error(data.detail); }
+  if (data.axes) render(data);
+  return data;
+}
+
+// ---------- axis cards
+const axisEls = {};
+for (const name of ["yaw", "pitch"]) {
+  const el = $("#axis-tpl").content.firstElementChild.cloneNode(true);
+  $(".name", el).textContent = name.toUpperCase();
+  el.querySelectorAll("[data-d]").forEach(b =>
+    b.onclick = () => api("/api/move", { axis: name, delta: +b.dataset.d }).catch(() => {}));
+  $(".torque", el).onclick = () => api("/api/torque", { axis: name, on: !S.axes[name].torque }).catch(() => {});
+  $(".setmin", el).onclick = () => api("/api/limits", { axis: name, which: "min" }).catch(() => {});
+  $(".setmax", el).onclick = () => api("/api/limits", { axis: name, which: "max" }).catch(() => {});
+  $(".clearlim", el).onclick = () => api("/api/limits", { axis: name, which: "clear" }).catch(() => {});
+  $(".invert", el).onchange = e => api("/api/invert", { axis: name, invert: e.target.checked }).catch(() => {});
+  const sl = $(".slider", el);
+  sl.onpointerdown = () => (sliderDrag[name] = true);
+  sl.onpointerup = sl.onpointercancel = () => (sliderDrag[name] = false);
+  let pending = null;
+  sl.oninput = () => {            // throttle to ~20 Hz while dragging
+    if (pending) return;
+    pending = setTimeout(() => { pending = null;
+      api("/api/move", { axis: name, counts: +sl.value }).catch(() => {}); }, 50);
+  };
+  $("#axes").appendChild(el);
+  axisEls[name] = el;
+}
+
+function setChip(id, cls, text) { const c = $(id); c.className = "chip " + cls; c.textContent = text; }
+
+function render(s) {
+  S = s;
+  setChip("#chip-bus", s.bus.open ? "ok" : "bad", s.bus.open ? "servo bus open" : "servo bus: " + (s.bus.error || "closed"));
+  for (const name of ["yaw", "pitch"]) {
+    const a = s.axes[name], el = axisEls[name];
+    setChip("#chip-" + name, a.online ? (a.torque ? "ok" : "warn") : "bad",
+            `${name} ID${a.id}: ${a.online ? (a.torque ? "holding" : "limp") : "offline"}`);
+    $(".idline", el).textContent = `bus ID ${a.id}` + (a.deg != null ? ` · ${a.deg}°` : "");
+    $(".pos", el).textContent = a.pos ?? "—";
+    $(".goal", el).textContent = a.goal ?? "—";
+    $(".volt", el).textContent = a.volt != null ? a.volt.toFixed(1) + " V" : "—";
+    $(".temp", el).textContent = a.temp != null ? a.temp + " °C" : "—";
+    $(".load", el).textContent = a.load ?? "—";
+    $(".lim", el).textContent = a.min != null ? `${a.min}–${a.max}` : "—";
+    const sl = $(".slider", el);
+    if (a.min != null) { sl.min = a.min; sl.max = a.max; }
+    if (!sliderDrag[name] && a.goal != null) sl.value = a.goal;
+    const canMove = a.online && a.torque;
+    sl.disabled = !canMove;
+    el.querySelectorAll("[data-d]").forEach(b => (b.disabled = !canMove));
+    const tb = $(".torque", el);
+    tb.textContent = a.torque ? "Torque ON" : "Torque OFF";
+    tb.classList.toggle("on", a.torque);
+    tb.disabled = !a.online || (s.estopped && !a.torque);
+    $(".setmin", el).disabled = $(".setmax", el).disabled = !a.online;
+    $(".invert", el).checked = a.invert;
+    $(".provisional", el).hidden = !a.online || a.limits_saved;
+    const err = $(".err", el);
+    err.hidden = a.online; err.textContent = a.online ? "" : `Not responding on ID ${a.id} (${a.error || "no reply"}). Check 12 V supply and bus cable.`;
+  }
+
+  // camera / target
+  setChip("#chip-cam", s.camera.error ? "bad" : "ok", s.camera.error || "camera :8000 ok");
+  const t = s.target;
+  setChip("#chip-target", s.target_fresh ? "ok" : (t && t.track_state === "PREDICTED" ? "warn" : ""),
+          s.target_fresh ? "balloon locked" : (t && t.track_state ? "target " + t.track_state.toLowerCase() : "no target"));
+  $("#target-info").textContent = t && t.x_px != null ? `target ${t.x_px.toFixed(0)}, ${t.y_px.toFixed(0)} px` : "";
+  const tr = $("#btn-track");
+  tr.textContent = "Tracking: " + (s.tracking ? "ON" : "OFF");
+  tr.classList.toggle("on", s.tracking);
+  for (const k of ["kp", "deadband_px", "max_step", "aim_x_px", "aim_y_px"]) {
+    const inp = $("#" + k); if (document.activeElement !== inp) inp.value = s.track[k];
+  }
+
+  // estop
+  const es = $("#btn-estop");
+  es.classList.toggle("latched", s.estopped);
+  es.textContent = s.estopped ? "E-STOP ACTIVE" : "E-STOP";
+  $("#btn-estop-clear").disabled = !s.estopped;
+
+  // fire
+  const f = s.fire;
+  $("#fire-pin").textContent = `GPIO${f.gpio}`;
+  setChip("#chip-fire", !f.available ? "bad" : f.armed ? "warn" : "ok",
+          !f.available ? "fire: " + (f.error || "unavailable") : f.armed ? `ARMED ${f.armed_left_s}s` : `GPIO${f.gpio} safe`);
+  const arm = $("#btn-arm");
+  arm.textContent = f.armed ? `DISARM (${Math.ceil(f.armed_left_s)}s)` : "ARM";
+  arm.classList.toggle("on", f.armed);
+  arm.disabled = !f.available || (s.estopped && !f.armed);
+  const fb = $("#btn-fire");
+  const ready = f.available && f.armed && !s.estopped && f.cooldown_left_s <= 0;
+  fb.disabled = !ready;
+  fb.classList.toggle("ready", ready);
+  fb.textContent = f.armed && f.cooldown_left_s > 0 ? `cooldown ${f.cooldown_left_s}s` : "FIRE";
+  $("#fire-status").textContent = `${f.shots} shot(s) · pulse ${f.pulse_ms} ms`;
+  for (const k of ["pulse_ms", "cooldown_ms"]) {
+    const inp = $("#" + k); if (document.activeElement !== inp) inp.value = f[k];
+  }
+  drawOverlay();
+}
+
+// ---------- video + overlay
+const feed = $("#feed"), canvas = $("#overlay"), ctx = canvas.getContext("2d");
+function startFeed() { feed.src = "/video?t=" + Date.now(); }
+feed.onload = () => ($("#video-msg").hidden = true);
+feed.onerror = () => { $("#video-msg").hidden = false; $("#video-msg").textContent = "Camera feed unavailable — retrying…";
+                       setTimeout(startFeed, 2000); };
+startFeed();
+
+function drawOverlay() {
+  if (!S) return;
+  const r = canvas.getBoundingClientRect();
+  if (canvas.width !== r.width * devicePixelRatio) { canvas.width = r.width * devicePixelRatio; canvas.height = r.height * devicePixelRatio; }
+  const sx = canvas.width / S.camera.w, sy = canvas.height / S.camera.h;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.lineWidth = 2 * devicePixelRatio;
+  // aim point
+  const ax = S.track.aim_x_px * sx, ay = S.track.aim_y_px * sy, g = 14 * devicePixelRatio;
+  ctx.strokeStyle = S.tracking ? "#3fb950" : "#58a6ff";
+  ctx.beginPath(); ctx.moveTo(ax - g, ay); ctx.lineTo(ax - 4, ay); ctx.moveTo(ax + 4, ay); ctx.lineTo(ax + g, ay);
+  ctx.moveTo(ax, ay - g); ctx.lineTo(ax, ay - 4); ctx.moveTo(ax, ay + 4); ctx.lineTo(ax, ay + g); ctx.stroke();
+  const t = S.target;
+  if (t && t.box_xywh) {
+    const [x, y, w, h] = t.box_xywh;
+    ctx.strokeStyle = S.target_fresh ? "#ff5a36" : "#d29922";
+    ctx.setLineDash(S.target_fresh ? [] : [6, 6]);
+    ctx.strokeRect(x * sx, y * sy, w * sx, h * sy);
+    ctx.setLineDash([]);
+    if (t.x_px != null) {
+      ctx.globalAlpha = .6; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(t.x_px * sx, t.y_px * sy); ctx.stroke(); ctx.globalAlpha = 1;
+    }
+  }
+}
+window.addEventListener("resize", drawOverlay);
+
+canvas.addEventListener("click", e => {
+  if (!aimPick || !S) return;
+  const r = canvas.getBoundingClientRect();
+  const x = Math.round((e.clientX - r.left) / r.width * S.camera.w);
+  const y = Math.round((e.clientY - r.top) / r.height * S.camera.h);
+  aimPick = false; $("#video").classList.remove("aiming"); $("#btn-aimpick").classList.remove("on");
+  api("/api/track/params", { aim_x_px: x, aim_y_px: y }).catch(() => {});
+});
+
+// ---------- buttons
+$("#btn-track").onclick = () => api("/api/track", { on: !S.tracking }).catch(() => {});
+$("#btn-aimpick").onclick = () => { aimPick = !aimPick; $("#video").classList.toggle("aiming", aimPick);
+                                    $("#btn-aimpick").classList.toggle("on", aimPick); };
+$("#btn-center").onclick = () => api("/api/center").catch(() => {});
+$("#btn-trackparams").onclick = () => api("/api/track/params", Object.fromEntries(
+  ["kp", "deadband_px", "max_step", "aim_x_px", "aim_y_px"].map(k => [k, +$("#" + k).value]))).catch(() => {});
+$("#btn-estop").onclick = () => api("/api/estop").catch(() => {});
+$("#btn-estop-clear").onclick = () => api("/api/estop/clear").catch(() => {});
+$("#btn-torque-all-on").onclick = () => api("/api/torque", { axis: "all", on: true }).catch(() => {});
+$("#btn-torque-all-off").onclick = () => api("/api/torque", { axis: "all", on: false }).catch(() => {});
+$("#btn-arm").onclick = () => api("/api/fire/arm", { on: !S.fire.armed }).catch(() => {});
+$("#btn-fire").onclick = () => api("/api/fire").catch(() => {});
+$("#btn-fireparams").onclick = () => api("/api/fire/params",
+  { pulse_ms: +$("#pulse_ms").value, cooldown_ms: +$("#cooldown_ms").value }).catch(() => {});
+
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT") return;
+  if (e.key === " " || e.key === "Escape") { e.preventDefault(); api("/api/estop").catch(() => {}); return; }
+  if (e.key === "t" || e.key === "T") { api("/api/track", { on: !S.tracking }).catch(() => {}); return; }
+  const step = e.shiftKey ? 50 : 10;
+  const map = { ArrowLeft: ["yaw", -step], ArrowRight: ["yaw", step], ArrowUp: ["pitch", -step], ArrowDown: ["pitch", step] };
+  if (map[e.key]) { e.preventDefault(); api("/api/move", { axis: map[e.key][0], delta: map[e.key][1] }).catch(() => {}); }
+});
+
+// ---------- state poll (also the server's "page alive" heartbeat)
+async function poll() {
+  try { const r = await fetch("/api/state"); render(await r.json()); }
+  catch { setChip("#chip-bus", "bad", "turret server unreachable"); }
+  setTimeout(poll, 200);
+}
+poll();
+</script>
+</body>
+</html>
